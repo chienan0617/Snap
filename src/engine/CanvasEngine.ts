@@ -1,28 +1,43 @@
 import { Canvas, FabricImage, Rect, type TOriginX, type TOriginY } from 'fabric';
 import { resolveLogicalCanvasSize } from '../registries/ratios';
 import { drawCanvasBackground } from './backgroundRenderer';
+import { renderBrushLayerCanvas } from './brushRenderer';
 import { renderFilteredImageCanvas } from './filterPipeline';
+import { getCachedImage } from './imageLoader';
 import { rgbToHex } from './paletteExtractor';
+import { StyledPipObject } from './pipRenderer';
 import { snapNormalizedPosition, snapRotationAngle } from './snapGuides';
+import { StyledStickerObject } from './stickerRenderer';
 import { StyledTextObject } from './textRenderer';
 import type {
   CanvasDocumentState,
+  LayerRef,
   PhotoTransform,
+  PipLayerState,
   SnapGuideState,
+  StickerLayerState,
   TextLayerState,
 } from '../types/editor';
 
 export interface CanvasEngineCallbacks {
-  onSelectText: (id: string | null) => void;
+  onSelectLayer: (ref: LayerRef | null) => void;
   onEditText: (id: string) => void;
   onCommitTextTransform: (
     id: string,
     patch: Pick<TextLayerState, 'x' | 'y' | 'scale' | 'angle'>,
   ) => void;
+  onCommitStickerTransform: (
+    id: string,
+    patch: Pick<StickerLayerState, 'x' | 'y' | 'scale' | 'angle'>,
+  ) => void;
+  onCommitPipTransform: (
+    id: string,
+    patch: Pick<PipLayerState, 'x' | 'y' | 'scale' | 'angle'>,
+  ) => void;
   onCommitPhotoTransform: (patch: Partial<PhotoTransform>) => void;
   onSnapGuidesChange: (guides: SnapGuideState) => void;
-  onMobileTextDragState: (dragging: boolean, hoveringTrash: boolean, textId: string | null) => void;
-  onDeleteTextByTrash: (id: string) => void;
+  onMobileLayerDragState: (dragging: boolean, hoveringTrash: boolean) => void;
+  onDeleteLayerByTrash: (ref: LayerRef) => void;
   onPickColor: (hex: string) => void;
 }
 
@@ -59,13 +74,18 @@ export class CanvasEngine {
 
   private bgImageObj: FabricImage | null = null;
   private photoObj: FabricImage | null = null;
+  private brushImageObj: FabricImage | null = null;
   private textObjects = new Map<string, StyledTextObject>();
+  private stickerObjects = new Map<string, StyledStickerObject>();
+  private pipObjects = new Map<string, StyledPipObject>();
 
   private sourceImage: HTMLImageElement | null = null;
   private lastPhotoKey = '';
   private lastBgKey = '';
+  private lastBrushKey = '';
   private isSyncing = false;
   private eyedropperEnabled = false;
+  private drawingModeEnabled = false;
   private isMobileViewport = false;
   private lastTappedTextId: string | null = null;
   private lastTapTime = 0;
@@ -88,12 +108,13 @@ export class CanvasEngine {
     this.isMobileViewport = isMobile;
   }
 
-  public setEyedropperEnabled(enabled: boolean): void {
-    this.eyedropperEnabled = enabled;
-    this.canvas.defaultCursor = enabled ? 'crosshair' : 'default';
-    this.canvas.hoverCursor = enabled ? 'crosshair' : 'move';
-    this.canvas.skipTargetFind = enabled;
-    if (enabled) {
+  public setInteractionModes(eyedropper: boolean, drawing: boolean): void {
+    this.eyedropperEnabled = eyedropper;
+    this.drawingModeEnabled = drawing;
+    this.canvas.defaultCursor = eyedropper ? 'crosshair' : drawing ? 'crosshair' : 'default';
+    this.canvas.hoverCursor = eyedropper || drawing ? 'crosshair' : 'move';
+    this.canvas.skipTargetFind = eyedropper || drawing;
+    if (eyedropper || drawing) {
       this.canvas.discardActiveObject();
       this.canvas.requestRenderAll();
     }
@@ -113,6 +134,24 @@ export class CanvasEngine {
     };
   }
 
+  public captureThumbnailDataUrl(maxEdge = 320): string | null {
+    try {
+      const srcW = this.canvasEl.width;
+      const srcH = this.canvasEl.height;
+      if (srcW <= 0 || srcH <= 0) return null;
+      const scale = Math.min(1, maxEdge / Math.max(srcW, srcH));
+      const thumb = document.createElement('canvas');
+      thumb.width = Math.max(1, Math.round(srcW * scale));
+      thumb.height = Math.max(1, Math.round(srcH * scale));
+      const ctx = thumb.getContext('2d');
+      if (!ctx) return null;
+      ctx.drawImage(this.canvasEl, 0, 0, thumb.width, thumb.height);
+      return thumb.toDataURL('image/jpeg', 0.72);
+    } catch {
+      return null;
+    }
+  }
+
   public resizeToFit(availWidth: number, availHeight: number): void {
     const safeW = Math.max(180, availWidth);
     const safeH = Math.max(180, availHeight);
@@ -127,7 +166,7 @@ export class CanvasEngine {
 
   public syncDocument(
     doc: CanvasDocumentState,
-    selectedTextId: string | null,
+    selectedLayer: LayerRef | null,
     editingTextId: string | null,
     availWidth: number,
     availHeight: number,
@@ -145,7 +184,7 @@ export class CanvasEngine {
 
       this.resizeToFit(availWidth, availHeight);
 
-      // 1. Sync background canvas layer
+      // 1. Background layer
       const bgKey = JSON.stringify({
         width,
         height,
@@ -164,9 +203,7 @@ export class CanvasEngine {
           drawCanvasBackground(bgCtx, width, height, doc.background, this.sourceImage);
         }
 
-        if (this.bgImageObj) {
-          this.canvas.remove(this.bgImageObj);
-        }
+        if (this.bgImageObj) this.canvas.remove(this.bgImageObj);
 
         this.bgImageObj = new FabricImage(bgCanvas, {
           left: 0,
@@ -179,12 +216,11 @@ export class CanvasEngine {
           objectCaching: false,
         });
         this.canvas.add(this.bgImageObj);
-        this.canvas.sendObjectToBack(this.bgImageObj);
       }
 
-      // 2. Sync main photo layer
+      // 2. Main Photo layer (with filter + Phase 2 tone adjustments)
       if (this.sourceImage && doc.photoSrc) {
-        const filterKey = `${doc.photoSrc}|${doc.filter.filterId}|${doc.filter.intensity}`;
+        const filterKey = `${doc.photoSrc}|${doc.filter.filterId}|${doc.filter.intensity}|${JSON.stringify(doc.adjustments)}`;
         if (filterKey !== this.lastPhotoKey || !this.photoObj) {
           this.lastPhotoKey = filterKey;
           const filteredCanvas = renderFilteredImageCanvas(
@@ -192,11 +228,10 @@ export class CanvasEngine {
             doc.filter.filterId,
             doc.filter.intensity,
             1440,
+            doc.adjustments,
           );
 
-          if (this.photoObj) {
-            this.canvas.remove(this.photoObj);
-          }
+          if (this.photoObj) this.canvas.remove(this.photoObj);
 
           this.photoObj = new FabricImage(filteredCanvas, {
             originX: 'center' as TOriginX,
@@ -210,12 +245,7 @@ export class CanvasEngine {
             transparentCorners: false,
             objectCaching: false,
           });
-          this.photoObj.setControlsVisibility({
-            mt: false,
-            mb: false,
-            ml: false,
-            mr: false,
-          });
+          this.photoObj.setControlsVisibility({ mt: false, mb: false, ml: false, mr: false });
           this.canvas.add(this.photoObj);
         }
 
@@ -228,7 +258,6 @@ export class CanvasEngine {
             width,
             height,
           );
-
           const appliedScale =
             doc.photoTransform.fitMode === 'cover'
               ? coverScale * doc.photoTransform.scale
@@ -267,15 +296,14 @@ export class CanvasEngine {
         this.lastPhotoKey = '';
       }
 
-      // 3. Sync text layers
-      const activeIds = new Set(doc.textLayers.map((l) => l.id));
+      // 3. Reconcile Text, Sticker, and PiP object pools
+      const textIds = new Set(doc.textLayers.map((l) => l.id));
       for (const [id, obj] of this.textObjects.entries()) {
-        if (!activeIds.has(id)) {
+        if (!textIds.has(id)) {
           this.canvas.remove(obj);
           this.textObjects.delete(id);
         }
       }
-
       for (const layer of doc.textLayers) {
         let obj = this.textObjects.get(layer.id);
         if (!obj) {
@@ -285,24 +313,106 @@ export class CanvasEngine {
         } else {
           obj.syncLayer(layer, width, height);
         }
-        obj.visible = layer.id !== editingTextId;
-        this.canvas.bringObjectToFront(obj);
+        obj.visible = layer.visible && layer.id !== editingTextId;
+        obj.selectable = !layer.locked;
+        obj.evented = !layer.locked;
       }
 
-      // Ensure stacking order: background -> photo -> text layers
-      if (this.bgImageObj) this.canvas.sendObjectToBack(this.bgImageObj);
-      if (this.photoObj) {
-        this.canvas.sendObjectToBack(this.photoObj);
-        if (this.bgImageObj) this.canvas.sendObjectToBack(this.bgImageObj);
-      }
-
-      // Sync active selection
-      if (selectedTextId && !editingTextId) {
-        const target = this.textObjects.get(selectedTextId);
-        if (target && this.canvas.getActiveObject() !== target) {
-          this.canvas.setActiveObject(target);
+      const stickerIds = new Set(doc.stickerLayers.map((l) => l.id));
+      for (const [id, obj] of this.stickerObjects.entries()) {
+        if (!stickerIds.has(id)) {
+          this.canvas.remove(obj);
+          this.stickerObjects.delete(id);
         }
-      } else if (editingTextId) {
+      }
+      for (const sticker of doc.stickerLayers) {
+        const coverImg = getCachedImage(sticker.coverImageSrc);
+        let obj = this.stickerObjects.get(sticker.id);
+        if (!obj) {
+          obj = new StyledStickerObject(sticker, width, height, coverImg);
+          this.stickerObjects.set(sticker.id, obj);
+          this.canvas.add(obj);
+        } else {
+          obj.syncSticker(sticker, width, height, coverImg);
+        }
+      }
+
+      const pipIds = new Set(doc.pipLayers.map((l) => l.id));
+      for (const [id, obj] of this.pipObjects.entries()) {
+        if (!pipIds.has(id)) {
+          this.canvas.remove(obj);
+          this.pipObjects.delete(id);
+        }
+      }
+      for (const pip of doc.pipLayers) {
+        const pipImg = getCachedImage(pip.src);
+        let obj = this.pipObjects.get(pip.id);
+        if (!obj) {
+          obj = new StyledPipObject(pip, width, height, pipImg);
+          this.pipObjects.set(pip.id, obj);
+          this.canvas.add(obj);
+        } else {
+          obj.syncPip(pip, width, height, pipImg);
+        }
+      }
+
+      // 4. Isolated transparent Brush Ink layer (perfect-freehand + partial destination-out eraser)
+      const brushKey = `${width}x${height}|${doc.drawingVisible}|${doc.brushStrokes.map((s) => s.id).join(',')}`;
+      if (brushKey !== this.lastBrushKey || sizeChanged) {
+        this.lastBrushKey = brushKey;
+        if (this.brushImageObj) {
+          this.canvas.remove(this.brushImageObj);
+          this.brushImageObj = null;
+        }
+        if (doc.drawingVisible && doc.brushStrokes.length > 0) {
+          const inkCanvas = renderBrushLayerCanvas(width, height, doc.brushStrokes);
+          this.brushImageObj = new FabricImage(inkCanvas, {
+            left: 0,
+            top: 0,
+            originX: 'left' as TOriginX,
+            originY: 'top' as TOriginY,
+            selectable: false,
+            evented: false,
+            hoverCursor: 'default',
+            objectCaching: false,
+          });
+          this.canvas.add(this.brushImageObj);
+        }
+      }
+
+      // 5. Enforce unified z-order: background -> photo -> layerOrder -> brush ink
+      if (this.bgImageObj) this.canvas.bringObjectToFront(this.bgImageObj);
+      if (this.photoObj) this.canvas.bringObjectToFront(this.photoObj);
+
+      for (const ref of doc.layerOrder) {
+        const obj =
+          ref.kind === 'text'
+            ? this.textObjects.get(ref.id)
+            : ref.kind === 'sticker'
+              ? this.stickerObjects.get(ref.id)
+              : this.pipObjects.get(ref.id);
+        if (obj) this.canvas.bringObjectToFront(obj);
+      }
+
+      if (this.brushImageObj) this.canvas.bringObjectToFront(this.brushImageObj);
+
+      // 6. Sync active selection
+      if (selectedLayer && !editingTextId && !this.drawingModeEnabled && !this.eyedropperEnabled) {
+        const target =
+          selectedLayer.kind === 'text'
+            ? this.textObjects.get(selectedLayer.id)
+            : selectedLayer.kind === 'sticker'
+              ? this.stickerObjects.get(selectedLayer.id)
+              : this.pipObjects.get(selectedLayer.id);
+
+        if (target && target.selectable && target.visible) {
+          if (this.canvas.getActiveObject() !== target) {
+            this.canvas.setActiveObject(target);
+          }
+        } else {
+          this.canvas.discardActiveObject();
+        }
+      } else if (editingTextId || this.drawingModeEnabled || this.eyedropperEnabled) {
         this.canvas.discardActiveObject();
       }
 
@@ -310,19 +420,6 @@ export class CanvasEngine {
     } finally {
       this.isSyncing = false;
     }
-  }
-
-  public getTextViewportPosition(
-    textId: string,
-  ): { left: number; top: number; scale: number; angle: number } | null {
-    const obj = this.textObjects.get(textId);
-    if (!obj) return null;
-    return {
-      left: (obj.left ?? this.logicalWidth / 2) * this.displayScale,
-      top: (obj.top ?? this.logicalHeight / 2) * this.displayScale,
-      scale: (obj.scaleX ?? 1) * this.displayScale,
-      angle: obj.angle ?? 0,
-    };
   }
 
   public sampleColorAtClientPoint(clientX: number, clientY: number): string | null {
@@ -333,8 +430,14 @@ export class CanvasEngine {
     const normY = (clientY - rect.top) / rect.height;
     if (normX < 0 || normX > 1 || normY < 0 || normY > 1) return null;
 
-    const pixelX = Math.min(this.canvasEl.width - 1, Math.max(0, Math.floor(normX * this.canvasEl.width)));
-    const pixelY = Math.min(this.canvasEl.height - 1, Math.max(0, Math.floor(normY * this.canvasEl.height)));
+    const pixelX = Math.min(
+      this.canvasEl.width - 1,
+      Math.max(0, Math.floor(normX * this.canvasEl.width)),
+    );
+    const pixelY = Math.min(
+      this.canvasEl.height - 1,
+      Math.max(0, Math.floor(normY * this.canvasEl.height)),
+    );
 
     const ctx = this.canvasEl.getContext('2d', { willReadFrequently: true });
     if (!ctx) return null;
@@ -344,6 +447,13 @@ export class CanvasEngine {
 
   public dispose(): void {
     this.canvas.dispose();
+  }
+
+  private resolveLayerRef(target: unknown): LayerRef | null {
+    if (target instanceof StyledTextObject) return { id: target.layerId, kind: 'text' };
+    if (target instanceof StyledStickerObject) return { id: target.layerId, kind: 'sticker' };
+    if (target instanceof StyledPipObject) return { id: target.layerId, kind: 'pip' };
+    return null;
   }
 
   private isPointerOverTrashZone(e: Event | undefined): boolean {
@@ -364,15 +474,13 @@ export class CanvasEngine {
       if (this.eyedropperEnabled) {
         const evt = opt.e as MouseEvent | TouchEvent;
         const point =
-          'touches' in evt && evt.touches.length > 0
-            ? evt.touches[0]
-            : (evt as MouseEvent);
+          'touches' in evt && evt.touches.length > 0 ? evt.touches[0] : (evt as MouseEvent);
         const hex = this.sampleColorAtClientPoint(point.clientX, point.clientY);
-        if (hex) {
-          this.callbacks.onPickColor(hex);
-        }
+        if (hex) this.callbacks.onPickColor(hex);
         return;
       }
+
+      if (this.drawingModeEnabled) return;
 
       const target = opt.target;
       if (target instanceof StyledTextObject) {
@@ -390,7 +498,7 @@ export class CanvasEngine {
     });
 
     this.canvas.on('mouse:dblclick', (opt) => {
-      if (this.eyedropperEnabled) return;
+      if (this.eyedropperEnabled || this.drawingModeEnabled) return;
       if (opt.target instanceof StyledTextObject) {
         this.callbacks.onEditText(opt.target.layerId);
       }
@@ -398,27 +506,17 @@ export class CanvasEngine {
 
     this.canvas.on('selection:created', (opt) => {
       if (this.isSyncing) return;
-      const selected = opt.selected?.[0];
-      if (selected instanceof StyledTextObject) {
-        this.callbacks.onSelectText(selected.layerId);
-      } else {
-        this.callbacks.onSelectText(null);
-      }
+      this.callbacks.onSelectLayer(this.resolveLayerRef(opt.selected?.[0]));
     });
 
     this.canvas.on('selection:updated', (opt) => {
       if (this.isSyncing) return;
-      const selected = opt.selected?.[0];
-      if (selected instanceof StyledTextObject) {
-        this.callbacks.onSelectText(selected.layerId);
-      } else {
-        this.callbacks.onSelectText(null);
-      }
+      this.callbacks.onSelectLayer(this.resolveLayerRef(opt.selected?.[0]));
     });
 
     this.canvas.on('selection:cleared', () => {
       if (this.isSyncing) return;
-      this.callbacks.onSelectText(null);
+      this.callbacks.onSelectLayer(null);
     });
 
     this.canvas.on('object:moving', (opt) => {
@@ -433,12 +531,11 @@ export class CanvasEngine {
         left: snapped.x * this.logicalWidth,
         top: snapped.y * this.logicalHeight,
       });
-
       this.callbacks.onSnapGuidesChange(snapped.guides);
 
-      if (target instanceof StyledTextObject && this.isMobileViewport) {
-        const overTrash = this.isPointerOverTrashZone(opt.e);
-        this.callbacks.onMobileTextDragState(true, overTrash, target.layerId);
+      const ref = this.resolveLayerRef(target);
+      if (ref && this.isMobileViewport) {
+        this.callbacks.onMobileLayerDragState(true, this.isPointerOverTrashZone(opt.e));
       }
     });
 
@@ -446,9 +543,7 @@ export class CanvasEngine {
       const target = opt.target;
       if (!target) return;
       const { angle, snapped } = snapRotationAngle(target.angle ?? 0);
-      if (snapped !== null) {
-        target.set({ angle });
-      }
+      if (snapped !== null) target.set({ angle });
       this.callbacks.onSnapGuidesChange({
         verticalCenter: false,
         horizontalCenter: false,
@@ -462,20 +557,33 @@ export class CanvasEngine {
       const target = opt.target;
       if (!target) return;
 
-      if (target instanceof StyledTextObject) {
+      const ref = this.resolveLayerRef(target);
+      if (ref) {
         const overTrash = this.isMobileViewport && this.isPointerOverTrashZone(opt.e);
-        this.callbacks.onMobileTextDragState(false, false, null);
+        this.callbacks.onMobileLayerDragState(false, false);
         if (overTrash) {
-          this.callbacks.onDeleteTextByTrash(target.layerId);
+          this.callbacks.onDeleteLayerByTrash(ref);
           return;
         }
 
-        const x = Math.min(0.96, Math.max(0.04, (target.left ?? this.logicalWidth / 2) / this.logicalWidth));
-        const y = Math.min(0.96, Math.max(0.04, (target.top ?? this.logicalHeight / 2) / this.logicalHeight));
+        const x = Math.min(
+          0.96,
+          Math.max(0.04, (target.left ?? this.logicalWidth / 2) / this.logicalWidth),
+        );
+        const y = Math.min(
+          0.96,
+          Math.max(0.04, (target.top ?? this.logicalHeight / 2) / this.logicalHeight),
+        );
         const scale = Math.max(0.25, Math.min(4, target.scaleX ?? 1));
         const angle = Math.round(target.angle ?? 0);
 
-        this.callbacks.onCommitTextTransform(target.layerId, { x, y, scale, angle });
+        if (ref.kind === 'text') {
+          this.callbacks.onCommitTextTransform(ref.id, { x, y, scale, angle });
+        } else if (ref.kind === 'sticker') {
+          this.callbacks.onCommitStickerTransform(ref.id, { x, y, scale, angle });
+        } else {
+          this.callbacks.onCommitPipTransform(ref.id, { x, y, scale, angle });
+        }
         return;
       }
 
@@ -489,9 +597,16 @@ export class CanvasEngine {
           this.logicalHeight,
         );
 
-        const offsetX = ((this.photoObj.left ?? this.logicalWidth / 2) - this.logicalWidth / 2) / this.logicalWidth;
-        const offsetY = ((this.photoObj.top ?? this.logicalHeight / 2) - this.logicalHeight / 2) / this.logicalHeight;
-        const scale = Math.max(0.3, Math.min(5, (this.photoObj.scaleX ?? containScale) / Math.max(0.01, containScale)));
+        const offsetX =
+          ((this.photoObj.left ?? this.logicalWidth / 2) - this.logicalWidth / 2) /
+          this.logicalWidth;
+        const offsetY =
+          ((this.photoObj.top ?? this.logicalHeight / 2) - this.logicalHeight / 2) /
+          this.logicalHeight;
+        const scale = Math.max(
+          0.3,
+          Math.min(5, (this.photoObj.scaleX ?? containScale) / Math.max(0.01, containScale)),
+        );
         const angle = Math.round(this.photoObj.angle ?? 0);
 
         this.callbacks.onCommitPhotoTransform({

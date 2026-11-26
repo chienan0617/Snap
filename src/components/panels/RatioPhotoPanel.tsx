@@ -185,7 +185,7 @@ export function RatioPhotoPanel({ onRequestUpload }: RatioPhotoPanelProps) {
               <button
                 type="button"
                 onClick={removePhotoKeepCanvas}
-                className="w-full min-h-[40px] px-3 rounded-xl flex items-center justify-center gap-2 text-xs text-[#878C99] hover:text-[#F4F5F7] transition-colors cursor-pointer"
+                className="w-full min-h-[40px] px-3 rounded-xl flex items-center justify-center gap-2 text-xs text-[#A6ABB8] hover:text-[#F4F5F7] transition-colors cursor-pointer"
               >
                 <Trash2 className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} aria-hidden="true" />
                 <span>{COPY.ratioPhoto.removePhoto}</span>
@@ -198,7 +198,7 @@ export function RatioPhotoPanel({ onRequestUpload }: RatioPhotoPanelProps) {
             <button
               type="button"
               onClick={onRequestUpload}
-              className="w-full min-h-[44px] px-4 rounded-full bg-[#F4F5F7] text-[#0B0C10] text-xs font-semibold flex items-center justify-center gap-2 hover:bg-white transition-colors cursor-pointer"
+              className="w-full min-h-[44px] px-4 rounded-full btn-primary-ivory text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer"
             >
               <ImagePlus className="w-4 h-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />
               <span>{COPY.ratioPhoto.addPhoto}</span>

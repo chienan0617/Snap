@@ -3,7 +3,7 @@ import { COPY } from '../../constants/copy.zh-TW';
 import { useEditorStore } from '../../store/useEditorStore';
 
 export function MobileTrashZone() {
-  const dragging = useEditorStore((s) => s.draggingTextOnMobile);
+  const dragging = useEditorStore((s) => s.draggingLayerOnMobile);
   const hovering = useEditorStore((s) => s.hoveringMobileTrash);
 
   if (!dragging) return null;

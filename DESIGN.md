@@ -9,7 +9,7 @@ colors:
   surface-active: "rgba(255, 255, 255, 0.14)"
   ink-primary: "#F4F5F7"
   ink-secondary: "#B4B8C2"
-  ink-muted: "#878C99"
+  ink-muted: "#A6ABB8"
   accent-solid: "#F4F5F7"
   accent-on-solid: "#0B0C10"
   border-hairline: "rgba(255, 255, 255, 0.12)"
@@ -52,12 +52,6 @@ typography:
     fontSize: "0.6875rem"
     fontWeight: 500
     lineHeight: 1.3
-    letterSpacing: "0.01em"
-  micro:
-    fontFamily: "\"JetBrains Mono\", ui-monospace, monospace"
-    fontSize: "0.625rem"
-    fontWeight: 500
-    lineHeight: 1.2
     letterSpacing: "0.01em"
   numeric:
     fontFamily: "\"JetBrains Mono\", ui-monospace, monospace"
@@ -126,7 +120,7 @@ The palette is intentionally achromatic so the user's image and extracted swatch
 - **Active Glass Capsule** (`rgba(255, 255, 255, 0.14)`): Selected tool pills, segmented tab indicator, and pressed states.
 - **Primary Ink** (`#F4F5F7`): Panel titles, control labels, active icons (`>= 15:1` contrast).
 - **Secondary Ink** (`#B4B8C2`): Descriptions, unselected tool labels, secondary metadata (`>= 8.5:1` contrast).
-- **Muted Ink** (`#878C99`): Disabled indicators and Phase 2 preview badges (`>= 5.1:1` contrast).
+- **Muted Ink** (`#A6ABB8`): Disabled indicators and Phase 2 preview badges (`>= 5.3:1` contrast even over translucent glass).
 - **Hairline Border** (`rgba(255, 255, 255, 0.12)`): Structural glass boundaries and dividers.
 - **Specular Highlight** (`rgba(255, 255, 255, 0.22)`): Top inset rim on floating glass controls and focused input edges.
 - **Destructive Red** (`#EF4444`): Trash dropzone active state and delete actions only.
@@ -134,7 +128,7 @@ The palette is intentionally achromatic so the user's image and extracted swatch
 ### Named Rules
 **The Photo-Only Color Rule.** Chrome never introduces purple, violet, neon cyan, or multi-stop decorative gradients. Color enters the interface solely through the user's photograph, its extracted ambient glow (capped at `0.18` opacity), and the live color swatch chips.
 
-**The Contrast Floor Rule.** Every readable label on dark glass maintains at least `4.5:1` contrast; never drop body or helper text below `#878C99`.
+**The Contrast Floor Rule.** Every readable label on dark glass maintains at least `4.5:1` contrast; never drop body or helper text below `#A6ABB8`.
 
 ## Typography
 

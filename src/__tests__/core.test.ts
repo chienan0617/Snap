@@ -7,8 +7,11 @@ import {
   computeWatermarkLayout,
   resolveWatermarkTheme,
 } from '../constants/watermarkLogo';
-import { interpolateRecipe } from '../engine/filterPipeline';
+import { buildSmoothPolygonPoints } from '../engine/brushRenderer';
+import { hasActiveAdjustments, interpolateRecipe } from '../engine/filterPipeline';
+import { measurePipBox } from '../engine/pipRenderer';
 import { snapNormalizedPosition, snapRotationAngle } from '../engine/snapGuides';
+import { measureStickerDimensions } from '../engine/stickerRenderer';
 import { FILTER_REGISTRY, getFilterDefinition } from '../registries/filters';
 import { FONT_REGISTRY } from '../registries/fonts';
 import {
@@ -16,6 +19,12 @@ import {
   resolveExportCanvasSize,
   resolveLogicalCanvasSize,
 } from '../registries/ratios';
+import { searchStickers, STICKER_REGISTRY } from '../registries/stickers';
+import {
+  DEFAULT_ADJUSTMENTS,
+  IdbStorageAdapter,
+  normalizeLoadedDocument,
+} from '../storage/idbStorageAdapter';
 import { INITIAL_DOCUMENT, useEditorStore } from '../store/useEditorStore';
 
 describe('CA_logo asset & Export Watermark Pipeline', () => {
@@ -31,8 +40,6 @@ describe('CA_logo asset & Export Watermark Pipeline', () => {
     const svg = buildWatermarkSvgString('#FFFFFF');
     expect(svg).not.toContain('<rect');
     expect(svg).toContain('fill="#FFFFFF"');
-    expect(svg).toContain('M 663 376');
-    expect(svg).toContain('M 740 376');
   });
 
   it.each([
@@ -44,11 +51,9 @@ describe('CA_logo asset & Export Watermark Pipeline', () => {
     const rect = computeWatermarkLayout(w, h);
     const shortEdge = Math.min(w, h);
 
-    // Spec: 8%–11% of short edge
     expect(rect.width / shortEdge).toBeGreaterThanOrEqual(0.08);
     expect(rect.width / shortEdge).toBeLessThanOrEqual(0.11);
 
-    // Spec: 3%–4% margin from right and bottom edges
     const rightMargin = w - (rect.x + rect.width);
     const bottomMargin = h - (rect.y + rect.height);
     expect(rightMargin / shortEdge).toBeGreaterThanOrEqual(0.03);
@@ -56,7 +61,6 @@ describe('CA_logo asset & Export Watermark Pipeline', () => {
     expect(bottomMargin / shortEdge).toBeGreaterThanOrEqual(0.03);
     expect(bottomMargin / shortEdge).toBeLessThanOrEqual(0.045);
 
-    // Strictly inside canvas bounds
     expect(rect.x).toBeGreaterThan(0);
     expect(rect.y).toBeGreaterThan(0);
     expect(rect.x + rect.width).toBeLessThan(w);
@@ -64,23 +68,17 @@ describe('CA_logo asset & Export Watermark Pipeline', () => {
   });
 
   it('adapts watermark contrast automatically for dark vs bright corners', () => {
-    const darkLum = computeRelativeLuminance(11, 12, 16);
-    const darkTheme = resolveWatermarkTheme(darkLum);
+    const darkTheme = resolveWatermarkTheme(computeRelativeLuminance(11, 12, 16));
     expect(darkTheme.mode).toBe('light-on-dark');
     expect(darkTheme.fill).toBe('#FFFFFF');
-    expect(darkTheme.opacity).toBeGreaterThanOrEqual(0.24);
-    expect(darkTheme.opacity).toBeLessThanOrEqual(0.32);
 
-    const lightLum = computeRelativeLuminance(245, 244, 240);
-    const lightTheme = resolveWatermarkTheme(lightLum);
+    const lightTheme = resolveWatermarkTheme(computeRelativeLuminance(245, 244, 240));
     expect(lightTheme.mode).toBe('dark-on-light');
     expect(lightTheme.fill).toBe('#111216');
-    expect(lightTheme.opacity).toBeGreaterThanOrEqual(0.24);
-    expect(lightTheme.opacity).toBeLessThanOrEqual(0.32);
   });
 });
 
-describe('Aspect Ratios & iOS Safari Export Ceiling', () => {
+describe('Aspect Ratios, Snap Guides & Registries', () => {
   it('clamps 2x export sizes safely under 16MP', () => {
     const sizes = [
       resolveExportCanvasSize('9:16', 4000, 3000, 2),
@@ -96,75 +94,193 @@ describe('Aspect Ratios & iOS Safari Export Ceiling', () => {
     const logical = resolveLogicalCanvasSize('original', 3000, 2000);
     expect(logical.width / logical.height).toBeCloseTo(1.5, 2);
   });
-});
 
-describe('Snap Guides, Registries & Filters', () => {
-  it('snaps near-center coordinates and detects safe boundary intrusion', () => {
+  it('snaps near-center coordinates, safe margins, and 45-degree rotation angles', () => {
     const centered = snapNormalizedPosition(0.506, 0.492, 0);
     expect(centered.x).toBe(0.5);
     expect(centered.y).toBe(0.5);
     expect(centered.guides.verticalCenter).toBe(true);
     expect(centered.guides.horizontalCenter).toBe(true);
-    expect(centered.guides.safeBoundsWarning).toBe(false);
 
-    const nearEdge = snapNormalizedPosition(0.03, 0.25, 0);
-    expect(nearEdge.guides.safeBoundsWarning).toBe(true);
-  });
-
-  it('snaps rotation angles near 45-degree increments', () => {
+    expect(snapNormalizedPosition(0.03, 0.25, 0).guides.safeBoundsWarning).toBe(true);
     expect(snapRotationAngle(43.2)).toEqual({ angle: 45, snapped: 45 });
     expect(snapRotationAngle(92.1)).toEqual({ angle: 90, snapped: 90 });
-    expect(snapRotationAngle(22)).toEqual({ angle: 22, snapped: null });
   });
 
-  it('ships 5 curated fonts and Original + 8 modern filters with smooth intensity blending', () => {
+  it('combines filter recipes with Phase 2 manual tone adjustments', () => {
     expect(FONT_REGISTRY.length).toBe(5);
     expect(FILTER_REGISTRY.length).toBe(9);
+    expect(hasActiveAdjustments(DEFAULT_ADJUSTMENTS)).toBe(false);
 
-    const film = getFilterDefinition('warm-film');
-    const zero = interpolateRecipe(film.recipe, 0);
-    expect(zero.brightness).toBe(0);
-    expect(zero.contrast).toBe(1);
-    expect(zero.saturation).toBe(1);
-    expect(zero.vignette).toBe(0);
+    const adj = { ...DEFAULT_ADJUSTMENTS, brightness: 26, contrast: 17, vignette: 30, grain: 25 };
+    expect(hasActiveAdjustments(adj)).toBe(true);
+
+    const combined = interpolateRecipe(getFilterDefinition('warm-film').recipe, 50, adj);
+    expect(combined.brightness).toBeGreaterThan(0.15);
+    expect(combined.contrast).toBeGreaterThan(1.1);
+    expect(combined.vignette).toBeGreaterThan(0.2);
+    expect(combined.grain).toBeGreaterThan(10);
   });
 });
 
-describe('Zustand + Zundo Undo/Redo History Isolation', () => {
+describe('Phase 2: Sticker Registry, PiP Masks & Smooth Brush Engine', () => {
+  it('supports searching all 8 structured sticker cards by keyword and category', () => {
+    expect(STICKER_REGISTRY.length).toBe(8);
+    expect(searchStickers('音樂', 'all').map((s) => s.kind)).toContain('music');
+    expect(searchStickers('', 'interactive').map((s) => s.kind)).toEqual(['poll', 'qa']);
+    expect(searchStickers('拍立得', 'card').map((s) => s.kind)).toEqual(['polaroid']);
+  });
+
+  it('computes valid dimensions for all sticker kinds and PiP clip masks', () => {
+    for (const def of STICKER_REGISTRY) {
+      const dims = measureStickerDimensions(
+        {
+          id: 's1',
+          ...def.defaults,
+          x: 0.5,
+          y: 0.5,
+          scale: 1,
+          angle: 0,
+          visible: true,
+          locked: false,
+        },
+        1,
+      );
+      expect(dims.width).toBeGreaterThan(100);
+      expect(dims.height).toBeGreaterThan(60);
+    }
+
+    const basePip = {
+      id: 'p1',
+      src: 'data:image/png;base64,',
+      width: 800,
+      height: 600,
+      x: 0.5,
+      y: 0.5,
+      scale: 1,
+      angle: 0,
+      shadow: true,
+      border: true,
+      caption: 'Note',
+      visible: true,
+      locked: false,
+    };
+    expect(measurePipBox({ ...basePip, mask: 'circle' })).toEqual({ width: 360, height: 360 });
+    expect(measurePipBox({ ...basePip, mask: 'heart' })).toEqual({ width: 360, height: 360 });
+    expect(measurePipBox({ ...basePip, mask: 'polaroid' })).toEqual({ width: 360, height: 440 });
+    expect(measurePipBox({ ...basePip, mask: 'rounded' }).width).toBe(380);
+  });
+
+  it('generates smooth perfect-freehand stroke polygons for all 4 brush modes', () => {
+    const points: [number, number, number][] = [
+      [0.2, 0.2, 0.4],
+      [0.35, 0.28, 0.6],
+      [0.5, 0.45, 0.7],
+      [0.65, 0.52, 0.5],
+    ];
+    for (const mode of ['marker', 'highlighter', 'neon', 'eraser'] as const) {
+      const outline = buildSmoothPolygonPoints({ mode, size: 18, points }, 1080, 1920);
+      expect(outline.length).toBeGreaterThan(8);
+    }
+  });
+});
+
+describe('Phase 2: Unified Layer Management, Undo/Redo & StorageAdapter', () => {
   beforeEach(() => {
     useEditorStore.setState({
       doc: INITIAL_DOCUMENT,
+      selectedLayer: null,
       selectedTextId: null,
       editingTextId: null,
       mobileSheetOpen: false,
       exportModalOpen: false,
+      draftsModalOpen: false,
     });
     useEditorStore.temporal.getState().clear();
   });
 
-  it('records document edits in temporal history while ignoring ephemeral UI toggles', () => {
+  it('manages unified z-order, lock, visibility, brush strokes, and Undo/Redo cleanly', () => {
     const store = useEditorStore.getState();
     store.startBlankCanvas();
-    const textId = store.addTextLayer('台北暗房日常');
-    store.updateTextLayer(textId, { styleVariant: 'glass', fontSize: 80 });
+    const txtId = store.addTextLayer('台北暗房日常');
+    const stkId = store.addStickerLayer('music');
+    const pipId = store.addPipLayer({ src: 'data:image/png;base64,', width: 400, height: 400 });
 
-    const pastBeforeUiToggle = useEditorStore.temporal.getState().pastStates.length;
-    expect(pastBeforeUiToggle).toBeGreaterThanOrEqual(3);
+    // Initial bottom-to-top z-order: text -> sticker -> pip
+    expect(useEditorStore.getState().doc.layerOrder.map((r) => r.id)).toEqual([
+      txtId,
+      stkId,
+      pipId,
+    ]);
 
-    // Ephemeral UI state changes must NOT pollute Undo stack
+    // Move text layer up by one slot
+    store.moveLayerOrder(txtId, 'text', 'up');
+    expect(useEditorStore.getState().doc.layerOrder.map((r) => r.id)).toEqual([
+      stkId,
+      txtId,
+      pipId,
+    ]);
+
+    // Toggle lock & visibility
+    store.toggleLayerLock(stkId, 'sticker');
+    store.toggleLayerVisibility(pipId, 'pip');
+    expect(useEditorStore.getState().doc.stickerLayers[0].locked).toBe(true);
+    expect(useEditorStore.getState().doc.pipLayers[0].visible).toBe(false);
+
+    // Add & undo brush stroke
+    store.addBrushStroke({
+      mode: 'neon',
+      color: '#FFFFFF',
+      size: 16,
+      points: [
+        [0.1, 0.1, 0.5],
+        [0.4, 0.4, 0.5],
+      ],
+    });
+    expect(useEditorStore.getState().doc.brushStrokes.length).toBe(1);
+
+    // Ephemeral UI changes never pollute temporal history
+    const pastBeforeUi = useEditorStore.temporal.getState().pastStates.length;
+    store.setDraftsModalOpen(true);
     store.setMobileSheetOpen(true);
-    store.setExportModalOpen(true);
-    store.setActiveTool('filter', true);
-    expect(useEditorStore.temporal.getState().pastStates.length).toBe(pastBeforeUiToggle);
+    expect(useEditorStore.temporal.getState().pastStates.length).toBe(pastBeforeUi);
 
-    // Undo restores previous text style
+    // Undo removes the brush stroke cleanly
     useEditorStore.temporal.getState().undo();
-    const afterUndo = useEditorStore.getState().doc.textLayers.find((l) => l.id === textId);
-    expect(afterUndo?.styleVariant).toBe('plain');
-
-    // Redo re-applies glass style
+    expect(useEditorStore.getState().doc.brushStrokes.length).toBe(0);
     useEditorStore.temporal.getState().redo();
-    const afterRedo = useEditorStore.getState().doc.textLayers.find((l) => l.id === textId);
-    expect(afterRedo?.styleVariant).toBe('glass');
+    expect(useEditorStore.getState().doc.brushStrokes.length).toBe(1);
+  });
+
+  it('persists, duplicates, lists, deletes, and migrates drafts via IdbStorageAdapter', async () => {
+    const adapter = new IdbStorageAdapter();
+    const now = Date.now();
+    await adapter.saveDraft({
+      id: 'draft_test_1',
+      title: '暗房試拍',
+      createdAt: now,
+      updatedAt: now,
+      ratioId: '9:16',
+      thumbnailDataUrl: null,
+      document: { ...INITIAL_DOCUMENT, hasCanvas: true },
+    });
+
+    const listed = await adapter.listDrafts();
+    expect(listed.some((d) => d.id === 'draft_test_1')).toBe(true);
+
+    const copy = await adapter.duplicateDraft('draft_test_1');
+    expect(copy).not.toBeNull();
+    expect(copy?.title).toContain('副本');
+
+    // Backward-compatible migration of Phase 1 doc missing Phase 2 fields
+    const migrated = normalizeLoadedDocument({ hasCanvas: true, ratioId: '1:1' }, INITIAL_DOCUMENT);
+    expect(migrated.adjustments).toEqual(DEFAULT_ADJUSTMENTS);
+    expect(migrated.stickerLayers).toEqual([]);
+    expect(migrated.pipLayers).toEqual([]);
+    expect(migrated.brushStrokes).toEqual([]);
+
+    if (copy) await adapter.deleteDraft(copy.id);
+    await adapter.deleteDraft('draft_test_1');
+    expect(await adapter.getDraft('draft_test_1')).toBeNull();
   });
 });

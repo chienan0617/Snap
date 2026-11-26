@@ -240,7 +240,7 @@ export function ExportModal() {
                 type="button"
                 disabled={rendering || !result || busyAction}
                 onClick={handleDownload}
-                className="w-full min-h-[46px] px-4 rounded-full bg-[#F4F5F7] text-[#0B0C10] text-sm font-semibold flex items-center justify-center gap-2 hover:bg-white active:scale-[0.98] disabled:opacity-45 transition-all cursor-pointer"
+                className="w-full min-h-[46px] px-4 rounded-full btn-primary-ivory text-sm font-semibold flex items-center justify-center gap-2 disabled:opacity-45 cursor-pointer"
               >
                 <Download className="w-4 h-4 shrink-0" strokeWidth={2} aria-hidden="true" />
                 <span>{COPY.exportModal.download}</span>

@@ -1,7 +1,8 @@
 import { useState, type DragEvent } from 'react';
-import { ImagePlus, Sparkles } from 'lucide-react';
+import { FolderClock, ImagePlus, Sparkles } from 'lucide-react';
 import caLogoUrl from '../../assets/ca-logo.svg';
 import { COPY } from '../../constants/copy.zh-TW';
+import { useEditorStore } from '../../store/useEditorStore';
 
 interface EmptyUploadStageProps {
   onSelectFile: (file: File) => void;
@@ -15,6 +16,8 @@ export function EmptyUploadStage({
   onStartBlank,
 }: EmptyUploadStageProps) {
   const [dragOver, setDragOver] = useState(false);
+  const draftsCount = useEditorStore((s) => s.draftsList.length);
+  const setDraftsModalOpen = useEditorStore((s) => s.setDraftsModalOpen);
 
   const handleDragOver = (e: DragEvent<HTMLDivElement>) => {
     e.preventDefault();
@@ -46,11 +49,7 @@ export function EmptyUploadStage({
         }`}
       >
         <div className="w-16 h-16 rounded-2xl overflow-hidden border border-white/20 shadow-[0_12px_32px_rgba(0,0,0,0.65)] mb-6 shrink-0">
-          <img
-            src={caLogoUrl}
-            alt="CA Studio"
-            className="w-full h-full object-cover"
-          />
+          <img src={caLogoUrl} alt="CA Studio" className="w-full h-full object-cover" />
         </div>
 
         <h1 className="text-xl sm:text-[22px] font-semibold tracking-tight text-[#F4F5F7] text-balance">
@@ -65,7 +64,7 @@ export function EmptyUploadStage({
           <button
             type="button"
             onClick={onRequestFileDialog}
-            className="w-full min-h-[48px] px-5 rounded-full bg-[#F4F5F7] text-[#0B0C10] text-sm font-semibold flex items-center justify-center gap-2 hover:bg-white active:scale-[0.98] transition-all cursor-pointer"
+            className="w-full min-h-[48px] px-5 rounded-full btn-primary-ivory text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer"
           >
             <ImagePlus className="w-4 h-4 shrink-0" strokeWidth={2} aria-hidden="true" />
             <span>{COPY.emptyStage.uploadButton}</span>
@@ -76,12 +75,29 @@ export function EmptyUploadStage({
             onClick={onStartBlank}
             className="w-full min-h-[46px] px-5 rounded-full glass-capsule text-[#F4F5F7] text-sm font-medium flex items-center justify-center gap-2 cursor-pointer"
           >
-            <Sparkles className="w-4 h-4 shrink-0 text-[#B4B8C2]" strokeWidth={1.75} aria-hidden="true" />
+            <Sparkles
+              className="w-4 h-4 shrink-0 text-[#B4B8C2]"
+              strokeWidth={1.75}
+              aria-hidden="true"
+            />
             <span>{COPY.emptyStage.blankButton}</span>
           </button>
+
+          {draftsCount > 0 && (
+            <button
+              type="button"
+              onClick={() => setDraftsModalOpen(true)}
+              className="w-full min-h-[44px] px-5 rounded-full glass-capsule text-[#B4B8C2] hover:text-white text-xs font-medium flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <FolderClock className="w-4 h-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />
+              <span>
+                {COPY.emptyStage.openDraftsButton}（{draftsCount}）
+              </span>
+            </button>
+          )}
         </div>
 
-        <p className="mt-6 text-xs text-[#878C99] leading-relaxed">
+        <p className="mt-6 text-xs text-[#A6ABB8] leading-relaxed">
           {COPY.emptyStage.formatsHint}
         </p>
       </div>

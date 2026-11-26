@@ -1,12 +1,10 @@
-import type { Phase2FeatureKey, ToolId } from '../types/editor';
+import type { ToolId } from '../types/editor';
 
 export interface ToolDefinition {
   id: ToolId;
   label: string;
   shortLabel: string;
-  iconName: 'Crop' | 'Palette' | 'Type' | 'SlidersHorizontal' | 'Sticker' | 'PenTool';
-  status: 'active' | 'phase2';
-  phase2Key?: Phase2FeatureKey;
+  iconName: 'Crop' | 'Palette' | 'Type' | 'Sticker' | 'PenTool' | 'SlidersHorizontal' | 'Layers';
   shortcut?: string;
 }
 
@@ -16,7 +14,6 @@ export const TOOL_REGISTRY: readonly ToolDefinition[] = [
     label: '比例與照片',
     shortLabel: '比例',
     iconName: 'Crop',
-    status: 'active',
     shortcut: '1',
   },
   {
@@ -24,7 +21,6 @@ export const TOOL_REGISTRY: readonly ToolDefinition[] = [
     label: '智慧背景',
     shortLabel: '背景',
     iconName: 'Palette',
-    status: 'active',
     shortcut: '2',
   },
   {
@@ -32,31 +28,34 @@ export const TOOL_REGISTRY: readonly ToolDefinition[] = [
     label: '進階文字',
     shortLabel: '文字',
     iconName: 'Type',
-    status: 'active',
     shortcut: '3',
   },
   {
-    id: 'filter',
-    label: '風格濾鏡',
-    shortLabel: '濾鏡',
-    iconName: 'SlidersHorizontal',
-    status: 'active',
-    shortcut: '4',
-  },
-  {
     id: 'sticker',
-    label: '風格貼圖',
+    label: '貼圖與疊圖',
     shortLabel: '貼圖',
     iconName: 'Sticker',
-    status: 'phase2',
-    phase2Key: 'sticker',
+    shortcut: '4',
   },
   {
     id: 'draw',
     label: '平滑筆刷',
     shortLabel: '繪圖',
     iconName: 'PenTool',
-    status: 'phase2',
-    phase2Key: 'draw',
+    shortcut: '5',
+  },
+  {
+    id: 'filter',
+    label: '濾鏡與調色',
+    shortLabel: '濾鏡',
+    iconName: 'SlidersHorizontal',
+    shortcut: '6',
+  },
+  {
+    id: 'layers',
+    label: '圖層管理',
+    shortLabel: '圖層',
+    iconName: 'Layers',
+    shortcut: '7',
   },
 ] as const;

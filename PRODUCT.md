@@ -8,7 +8,7 @@ web
 
 ## Stack
 
-React 19 + TypeScript + Vite + Tailwind CSS v4 (`@tailwindcss/vite`) + Fabric.js v7 + Lucide React + node-vibrant + Zustand + Zundo. Pure static frontend SPA deployable to Vercel, Cloudflare Pages, or GitHub Pages with zero backend dependency in Phase 1.
+React 19 + TypeScript + Vite + Tailwind CSS v4 (`@tailwindcss/vite`) + Fabric.js v7 + Lucide React + node-vibrant + Zustand + Zundo + perfect-freehand + idb-keyval. Pure static frontend SPA deployable to Vercel, Cloudflare Pages, or GitHub Pages with zero backend dependency and zero AI/ONNX/WASM bundles through Phase 2.
 
 ## Users
 
@@ -28,7 +28,7 @@ A zero-friction darkroom photo studio in the browser that reacts visually to the
 - **Dual-Device Adaptation**:
   - Mobile (`< 768px`): Full-bleed canvas, right-edge circular glass tool rail, bottom sliding glass sheets, left vertical font-size slider during text editing, pinch/drag gestures, and drag-to-bottom-trash deletion.
   - Desktop (`>= 768px`): Minimal glass top bar (brand mark, aspect ratio selector, Undo/Redo, Phase 2 drafts preview, Export), left vertical tool rail, wheel-zoom/pan central stage, right dynamic glass inspector, and full keyboard shortcuts (`Ctrl/Cmd+Z`, `Ctrl/Cmd+Shift+Z`, `Delete`, arrow nudging).
-- **Phased Roadmap**: Phase 1 ships Core MVP plus tasteful Registry-driven preview slots for Phase 2 modules (Stickers, Drawing Brush, Local Drafts Library) clearly labeled "Phase 2 即將推出". Zero ONNX/WASM AI models in Phase 1–2 bundles.
+- **Phased Roadmap**: Phase 1 + Phase 2 live as a complete offline-first creative platform (including Sticker Registry, PiP clip masks, `perfect-freehand` brush, 6 tone adjustments, unified layer management, and `idb-keyval` IndexedDB auto-save drafts). Zero ONNX/WASM AI models in Phase 1–2 bundles.
 
 ## Capabilities and Constraints
 

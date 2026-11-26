@@ -30,9 +30,9 @@ export function useKeyboardShortcuts({ onPasteImageFile }: UseKeyboardShortcutsO
           state.setExportModalOpen(false);
           return;
         }
-        if (state.phase2Feature) {
+        if (state.draftsModalOpen) {
           e.preventDefault();
-          state.setPhase2Feature(null);
+          state.setDraftsModalOpen(false);
           return;
         }
         if (state.editingTextId) {
@@ -71,31 +71,43 @@ export function useKeyboardShortcuts({ onPasteImageFile }: UseKeyboardShortcutsO
         return;
       }
 
-      // Delete selected text layer
-      if ((e.key === 'Delete' || e.key === 'Backspace') && state.selectedTextId) {
+      // Delete selected foreground layer (text, sticker, or PiP)
+      if ((e.key === 'Delete' || e.key === 'Backspace') && state.selectedLayer) {
         e.preventDefault();
-        state.deleteTextLayer(state.selectedTextId);
+        state.deleteLayerByRef(state.selectedLayer);
         return;
       }
 
-      // Arrow key nudging for selected text layer (Shift = 5x larger nudge)
+      // Arrow key nudging for any unlocked selected foreground layer
       if (
-        state.selectedTextId &&
+        state.selectedLayer &&
         (e.key === 'ArrowUp' ||
           e.key === 'ArrowDown' ||
           e.key === 'ArrowLeft' ||
           e.key === 'ArrowRight')
       ) {
-        const layer = state.doc.textLayers.find((l) => l.id === state.selectedTextId);
-        if (!layer) return;
-        e.preventDefault();
         const step = e.shiftKey ? 0.015 : 0.003;
         const dx = e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0;
         const dy = e.key === 'ArrowUp' ? -step : e.key === 'ArrowDown' ? step : 0;
-        state.updateTextLayer(layer.id, {
-          x: Math.min(0.96, Math.max(0.04, layer.x + dx)),
-          y: Math.min(0.96, Math.max(0.04, layer.y + dy)),
-        });
+        const clamp = (v: number) => Math.min(0.96, Math.max(0.04, v));
+
+        const { id, kind } = state.selectedLayer;
+        if (kind === 'text') {
+          const item = state.doc.textLayers.find((l) => l.id === id);
+          if (!item || item.locked) return;
+          e.preventDefault();
+          state.updateTextLayer(id, { x: clamp(item.x + dx), y: clamp(item.y + dy) });
+        } else if (kind === 'sticker') {
+          const item = state.doc.stickerLayers.find((l) => l.id === id);
+          if (!item || item.locked) return;
+          e.preventDefault();
+          state.updateStickerLayer(id, { x: clamp(item.x + dx), y: clamp(item.y + dy) });
+        } else {
+          const item = state.doc.pipLayers.find((l) => l.id === id);
+          if (!item || item.locked) return;
+          e.preventDefault();
+          state.updatePipLayer(id, { x: clamp(item.x + dx), y: clamp(item.y + dy) });
+        }
       }
     };
 

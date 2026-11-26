@@ -6,15 +6,41 @@ export type TextStyleVariant = 'plain' | 'solid' | 'glass' | 'neon';
 
 export type TextAlign = 'left' | 'center' | 'right';
 
-export type ToolId = 'photo' | 'background' | 'text' | 'filter' | 'sticker' | 'draw';
+export type ToolId = 'photo' | 'background' | 'text' | 'sticker' | 'draw' | 'filter' | 'layers';
 
-export type EyedropperTarget = 'text-color' | 'background-solid' | 'gradient-start' | 'gradient-end';
+export type EyedropperTarget =
+  | 'text-color'
+  | 'background-solid'
+  | 'gradient-start'
+  | 'gradient-end'
+  | 'draw-color';
 
 export type ExportFormat = 'png' | 'jpeg';
 
 export type ExportScale = 1 | 2;
 
-export type Phase2FeatureKey = 'sticker' | 'draw' | 'drafts';
+export type StickerKind =
+  | 'location'
+  | 'mention'
+  | 'hashtag'
+  | 'music'
+  | 'date'
+  | 'polaroid'
+  | 'poll'
+  | 'qa';
+
+export type StickerTheme = 'glass' | 'light' | 'dark' | 'gradient';
+
+export type PipMaskShape = 'rounded' | 'circle' | 'heart' | 'polaroid';
+
+export type BrushMode = 'marker' | 'highlighter' | 'neon' | 'eraser';
+
+export type LayerKind = 'text' | 'sticker' | 'pip';
+
+export interface LayerRef {
+  id: string;
+  kind: LayerKind;
+}
 
 export interface PhotoTransform {
   /** Offset X relative to canvas center, normalized by canvas width (-1..1) */
@@ -53,6 +79,82 @@ export interface TextLayerState {
   /** Line height multiplier (1.0..2.0) */
   lineHeight: number;
   opacity: number;
+  visible: boolean;
+  locked: boolean;
+}
+
+export interface StickerLayerState {
+  id: string;
+  kind: StickerKind;
+  x: number;
+  y: number;
+  scale: number;
+  angle: number;
+  theme: StickerTheme;
+  /** Main text: place name, @handle, #tag, song title, date/D-day, caption, poll/Q&A title */
+  title: string;
+  /** Secondary text: artist name, countdown subtitle, poll option A, Q&A prompt */
+  subtitle: string;
+  /** Poll option B text */
+  optionB: string;
+  /** Progress 0..100 for music bar or poll split percentage */
+  progress: number;
+  /** Accent hex used in gradient/highlight styles */
+  accentColor: string;
+  /** Optional custom image for Music mini cover or Polaroid frame */
+  coverImageSrc: string | null;
+  visible: boolean;
+  locked: boolean;
+}
+
+export interface PipLayerState {
+  id: string;
+  src: string;
+  width: number;
+  height: number;
+  x: number;
+  y: number;
+  scale: number;
+  angle: number;
+  mask: PipMaskShape;
+  shadow: boolean;
+  border: boolean;
+  caption: string;
+  visible: boolean;
+  locked: boolean;
+}
+
+/** Normalized point [x (0..1), y (0..1), pressure (0..1)] */
+export type StrokePoint = [number, number, number];
+
+export interface BrushStroke {
+  id: string;
+  mode: BrushMode;
+  color: string;
+  /** Stroke thickness in logical px on 1080 short-edge space */
+  size: number;
+  points: StrokePoint[];
+}
+
+export interface BrushSettings {
+  mode: BrushMode;
+  color: string;
+  size: number;
+}
+
+export interface ToneAdjustments {
+  /** -50..50 */
+  brightness: number;
+  /** -50..50 */
+  contrast: number;
+  /** -100..100 */
+  saturation: number;
+  /** -50..50 */
+  temperature: number;
+  /** 0..100 */
+  vignette: number;
+  /** 0..100 */
+  grain: number;
 }
 
 export interface ExtractedPalette {
@@ -87,7 +189,14 @@ export interface CanvasDocumentState {
   photoTransform: PhotoTransform;
   background: BackgroundState;
   filter: FilterState;
+  adjustments: ToneAdjustments;
   textLayers: TextLayerState[];
+  stickerLayers: StickerLayerState[];
+  pipLayers: PipLayerState[];
+  brushStrokes: BrushStroke[];
+  drawingVisible: boolean;
+  /** Unified bottom-to-top z-order of text, sticker, and PiP objects */
+  layerOrder: LayerRef[];
   palette: ExtractedPalette;
 }
 

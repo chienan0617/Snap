@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-11-26T14:29:00Z",
+  "generatedAt": "2026-11-26T15:06:00Z",
   "title": "Design System: CA Studio",
   "extensions": {
     "colorMeta": {
@@ -29,8 +29,7 @@
       "body": { "displayName": "Body", "purpose": "Control descriptions, status messages, error recovery." },
       "sublabel": { "displayName": "Sublabel", "purpose": "Inspector subsection headings." },
       "label": { "displayName": "Label", "purpose": "Tool rail captions, field labels, segmented pills." },
-      "caption": { "displayName": "Caption", "purpose": "Compact filter labels, ratio chips, helper hints." },
-      "micro": { "displayName": "Micro", "purpose": "Phase 2 preview tag badges." },
+      "caption": { "displayName": "Caption", "purpose": "Compact filter labels, ratio chips, Phase 2 tags, helper hints." },
       "numeric": { "displayName": "Numeric", "purpose": "Tabular measurements, zoom %, pixel dimensions, ratios." }
     },
     "shadows": [
@@ -92,7 +91,7 @@
       },
       {
         "name": "The Contrast Floor Rule",
-        "body": "Every readable label on dark glass maintains at least 4.5:1 contrast; never drop body or helper text below #878C99.",
+        "body": "Every readable label on dark glass maintains at least 4.5:1 contrast; never drop body or helper text below #A6ABB8.",
         "section": "colors"
       },
       {

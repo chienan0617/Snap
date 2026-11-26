@@ -8,7 +8,7 @@
   --studio-active: rgba(255, 255, 255, 0.14);
   --studio-ink: #F4F5F7;
   --studio-ink-secondary: #B4B8C2;
-  --studio-ink-muted: #878C99;
+  --studio-ink-muted: #A6ABB8;
   --studio-border: rgba(255, 255, 255, 0.12);
   --studio-specular: rgba(255, 255, 255, 0.22);
   --ease-obsidian: cubic-bezier(0.22, 1, 0.36, 1);
@@ -41,6 +41,26 @@
     caret-color: #F4F5F7;
   }
 
+  input[type="color"] {
+    padding: 0;
+    border: none;
+    background: transparent;
+  }
+
+  input[type="color"]::-webkit-color-swatch-wrapper {
+    padding: 0;
+  }
+
+  input[type="color"]::-webkit-color-swatch {
+    border: none;
+    border-radius: 9999px;
+  }
+
+  input[type="color"]::-moz-color-swatch {
+    border: none;
+    border-radius: 9999px;
+  }
+
   :focus-visible {
     outline: 2px solid #F4F5F7;
     outline-offset: 2px;
@@ -50,6 +70,28 @@
 .font-numeric {
   font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
   font-variant-numeric: tabular-nums;
+}
+
+.btn-primary-ivory {
+  background-color: #F4F5F7;
+  color: #0B0C10;
+  transition:
+    background-color 160ms var(--ease-obsidian),
+    transform 160ms var(--ease-obsidian),
+    opacity 160ms var(--ease-obsidian);
+}
+
+.btn-primary-ivory > span,
+.btn-primary-ivory > svg {
+  color: #0B0C10;
+}
+
+.btn-primary-ivory:hover:not(:disabled) {
+  background-color: #FFFFFF;
+}
+
+.btn-primary-ivory:active:not(:disabled) {
+  transform: scale(0.98);
 }
 
 .glass-bar {
@@ -127,6 +169,16 @@
   background-color: rgba(255, 255, 255, 0.32);
 }
 
+/* Hidden scrollbar for touch-friendly horizontal strips */
+.scrollbar-none {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.scrollbar-none::-webkit-scrollbar {
+  display: none;
+}
+
 /* Custom Obsidian Range Slider */
 .obsidian-slider {
   -webkit-appearance: none;
@@ -134,6 +186,7 @@
   width: 100%;
   height: 28px;
   background: transparent;
+  accent-color: #F4F5F7;
   cursor: pointer;
 }
 
@@ -175,16 +228,50 @@
   box-shadow: 0 2px 10px rgba(0, 0, 0, 0.55);
 }
 
-/* Mobile vertical font-size slider */
+/* Monochrome darkroom vertical font-size slider */
 .vertical-glass-slider {
   writing-mode: vertical-lr;
   direction: rtl;
-  -webkit-appearance: slider-vertical;
+  -webkit-appearance: none;
   appearance: none;
-  width: 32px;
-  height: 184px;
+  width: 28px;
+  height: 180px;
   background: transparent;
+  accent-color: #F4F5F7;
   cursor: pointer;
+}
+
+.vertical-glass-slider::-webkit-slider-runnable-track {
+  width: 4px;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.22);
+}
+
+.vertical-glass-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 18px;
+  height: 18px;
+  margin-left: -7px;
+  border-radius: 9999px;
+  background: #F4F5F7;
+  border: 2px solid #0B0C10;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.55);
+}
+
+.vertical-glass-slider::-moz-range-track {
+  width: 4px;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.22);
+}
+
+.vertical-glass-slider::-moz-range-thumb {
+  width: 18px;
+  height: 18px;
+  border-radius: 9999px;
+  background: #F4F5F7;
+  border: 2px solid #0B0C10;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.55);
 }
 
 .safe-top {

@@ -1,4 +1,5 @@
 import { getFilterDefinition, type FilterRecipe } from '../registries/filters';
+import type { ToneAdjustments } from '../types/editor';
 
 function clampByte(v: number): number {
   return v < 0 ? 0 : v > 255 ? 255 : v;
@@ -11,34 +12,60 @@ function deterministicNoise(index: number): number {
   let x = (index + 1) * 374761393;
   x = (x ^ (x >> 13)) * 1274126177;
   x = x ^ (x >> 16);
-  return ((x & 0xff) / 127.5) - 1;
+  return (x & 0xff) / 127.5 - 1;
 }
 
-export function interpolateRecipe(recipe: FilterRecipe, intensityPct: number): FilterRecipe {
+export function hasActiveAdjustments(adj?: ToneAdjustments): boolean {
+  if (!adj) return false;
+  return (
+    adj.brightness !== 0 ||
+    adj.contrast !== 0 ||
+    adj.saturation !== 0 ||
+    adj.temperature !== 0 ||
+    adj.vignette !== 0 ||
+    adj.grain !== 0
+  );
+}
+
+export function interpolateRecipe(
+  recipe: FilterRecipe,
+  intensityPct: number,
+  adjustments?: ToneAdjustments,
+): FilterRecipe {
   const t = Math.max(0, Math.min(1, intensityPct / 100));
+  const adj = adjustments;
+
+  const baseBrightness = recipe.brightness * t;
+  const baseContrast = 1 + (recipe.contrast - 1) * t;
+  const baseSaturation = 1 + (recipe.saturation - 1) * t;
+  const baseTemperature = recipe.temperature * t;
+  const baseVignette = recipe.vignette * t;
+  const baseGrain = recipe.grain * t;
+
   return {
-    brightness: recipe.brightness * t,
-    contrast: 1 + (recipe.contrast - 1) * t,
-    saturation: 1 + (recipe.saturation - 1) * t,
-    temperature: recipe.temperature * t,
+    brightness: baseBrightness + (adj ? adj.brightness / 130 : 0),
+    contrast: Math.max(0.35, baseContrast * (adj ? 1 + adj.contrast / 85 : 1)),
+    saturation: Math.max(0, baseSaturation * (adj ? Math.max(0, 1 + adj.saturation / 100) : 1)),
+    temperature: baseTemperature + (adj ? adj.temperature / 65 : 0),
     fade: recipe.fade * t,
     tint: recipe.tint
       ? [recipe.tint[0], recipe.tint[1], recipe.tint[2], recipe.tint[3] * t]
       : undefined,
-    vignette: recipe.vignette * t,
-    grain: recipe.grain * t,
+    vignette: Math.min(0.75, baseVignette + (adj ? adj.vignette / 155 : 0)),
+    grain: Math.min(34, baseGrain + (adj ? adj.grain * 0.24 : 0)),
   };
 }
 
 /**
  * Renders the source image through the selected non-destructive filter recipe
- * onto an offscreen canvas. Used identically by live Fabric preview and Export Pipeline.
+ * combined with Phase 2 manual tone adjustments.
  */
 export function renderFilteredImageCanvas(
   sourceImg: HTMLImageElement,
   filterId: string,
   intensity: number,
   maxDimension?: number,
+  adjustments?: ToneAdjustments,
 ): HTMLCanvasElement {
   const naturalW = sourceImg.naturalWidth || sourceImg.width;
   const naturalH = sourceImg.naturalHeight || sourceImg.height;
@@ -60,11 +87,14 @@ export function renderFilteredImageCanvas(
   ctx.drawImage(sourceImg, 0, 0, targetW, targetH);
 
   const def = getFilterDefinition(filterId);
-  if (def.id === 'original' || intensity <= 0) {
+  const presetActive = def.id !== 'original' && intensity > 0;
+  const manualActive = hasActiveAdjustments(adjustments);
+
+  if (!presetActive && !manualActive) {
     return canvas;
   }
 
-  const r = interpolateRecipe(def.recipe, intensity);
+  const r = interpolateRecipe(def.recipe, presetActive ? intensity : 0, adjustments);
   const imageData = ctx.getImageData(0, 0, targetW, targetH);
   const data = imageData.data;
 
@@ -86,39 +116,33 @@ export function renderFilteredImageCanvas(
     let green = data[i + 1];
     let blue = data[i + 2];
 
-    // Brightness + Temperature
     red += brightnessOffset + tempR;
     green += brightnessOffset;
     blue += brightnessOffset + tempB;
 
-    // Contrast around midpoint 128
     red = (red - 128) * contrast + 128;
     green = (green - 128) * contrast + 128;
     blue = (blue - 128) * contrast + 128;
 
-    // Saturation via Rec.709 luminance
     if (saturation !== 1) {
-      const luma = 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+      const luma = 0.2126 * red + 0.7152 * green + 0.7152 * 0 + 0.0722 * blue;
       red = luma + (red - luma) * saturation;
       green = luma + (green - luma) * saturation;
       blue = luma + (blue - luma) * saturation;
     }
 
-    // Shadow lift / matte fade
     if (fadeLift > 0) {
       red = red * fadeCompress + fadeLift;
       green = green * fadeCompress + fadeLift;
       blue = blue * fadeCompress + fadeLift;
     }
 
-    // Subtle highlight color wash
     if (tintA > 0) {
       red = red * (1 - tintA) + tintR * tintA;
       green = green * (1 - tintA) + tintG * tintA;
       blue = blue * (1 - tintA) + tintB * tintA;
     }
 
-    // Film grain
     if (grainAmp > 0.5) {
       const n = deterministicNoise(px) * grainAmp;
       red += n;
@@ -133,7 +157,6 @@ export function renderFilteredImageCanvas(
 
   ctx.putImageData(imageData, 0, 0);
 
-  // Radial vignette overlay
   if (r.vignette > 0.01) {
     const cx = targetW / 2;
     const cy = targetH / 2;

@@ -1,20 +1,30 @@
 import { create } from 'zustand';
 import { temporal } from 'zundo';
+import { getStickerDefinition } from '../registries/stickers';
+import { DEFAULT_ADJUSTMENTS } from '../storage/idbStorageAdapter';
 import type {
   AspectRatioId,
   BackgroundMode,
   BackgroundState,
+  BrushSettings,
+  BrushStroke,
   CanvasDocumentState,
   ExtractedPalette,
   EyedropperTarget,
   FilterState,
-  Phase2FeatureKey,
+  LayerKind,
+  LayerRef,
   PhotoTransform,
+  PipLayerState,
   SnapGuideState,
+  StickerKind,
+  StickerLayerState,
   TextLayerState,
   ToastNotice,
+  ToneAdjustments,
   ToolId,
 } from '../types/editor';
+import type { DraftMetadata } from '../types/storage';
 
 export const DEFAULT_PALETTE: ExtractedPalette = {
   gradientStart: '#1D222C',
@@ -64,7 +74,13 @@ export const INITIAL_DOCUMENT: CanvasDocumentState = {
     filterId: 'original',
     intensity: 100,
   },
+  adjustments: { ...DEFAULT_ADJUSTMENTS },
   textLayers: [],
+  stickerLayers: [],
+  pipLayers: [],
+  brushStrokes: [],
+  drawingVisible: true,
+  layerOrder: [],
   palette: DEFAULT_PALETTE,
 };
 
@@ -73,18 +89,27 @@ export interface EditorStoreState {
 
   // Ephemeral UI states (excluded from Undo/Redo via Zundo partialize)
   activeTool: ToolId;
+  selectedLayer: LayerRef | null;
   selectedTextId: string | null;
   editingTextId: string | null;
   mobileSheetOpen: boolean;
   exportModalOpen: boolean;
-  phase2Feature: Phase2FeatureKey | null;
+  draftsModalOpen: boolean;
   eyedropperTarget: EyedropperTarget | null;
+  brushSettings: BrushSettings;
+  filterSubTab: 'presets' | 'adjust';
   viewportZoom: number;
   viewportPan: { x: number; y: number };
   snapGuides: SnapGuideState;
-  draggingTextOnMobile: boolean;
+  draggingLayerOnMobile: boolean;
   hoveringMobileTrash: boolean;
   toast: ToastNotice | null;
+
+  // Draft platform metadata (excluded from Undo/Redo)
+  activeDraftId: string | null;
+  activeDraftTitle: string;
+  draftsList: DraftMetadata[];
+  autoSaveStatus: 'idle' | 'saving' | 'saved';
 
   // Document actions (recorded in history)
   importPhoto: (payload: {
@@ -103,21 +128,63 @@ export interface EditorStoreState {
   setBackground: (patch: Partial<BackgroundState>) => void;
   setBackgroundMode: (mode: BackgroundMode) => void;
   setFilter: (patch: Partial<FilterState>) => void;
+  setAdjustments: (patch: Partial<ToneAdjustments>) => void;
+  resetAdjustments: () => void;
+
+  // Text layer actions
   addTextLayer: (initialText?: string) => string;
   updateTextLayer: (id: string, patch: Partial<TextLayerState>) => void;
   deleteTextLayer: (id: string) => void;
   duplicateTextLayer: (id: string) => string | null;
   centerTextLayer: (id: string) => void;
+
+  // Sticker layer actions
+  addStickerLayer: (kind: StickerKind) => string;
+  updateStickerLayer: (id: string, patch: Partial<StickerLayerState>) => void;
+  deleteStickerLayer: (id: string) => void;
+  duplicateStickerLayer: (id: string) => string | null;
+  centerStickerLayer: (id: string) => void;
+
+  // PiP foreground photo actions
+  addPipLayer: (payload: { src: string; width: number; height: number }) => string;
+  updatePipLayer: (id: string, patch: Partial<PipLayerState>) => void;
+  deletePipLayer: (id: string) => void;
+  duplicatePipLayer: (id: string) => string | null;
+  centerPipLayer: (id: string) => void;
+
+  // Brush drawing actions
+  addBrushStroke: (stroke: Omit<BrushStroke, 'id'>) => string;
+  undoLastStroke: () => void;
+  clearBrushStrokes: () => void;
+  setDrawingVisible: (visible: boolean) => void;
+
+  // Unified layer management actions
+  moveLayerOrder: (id: string, kind: LayerKind, direction: 'up' | 'down') => void;
+  toggleLayerVisibility: (id: string, kind: LayerKind) => void;
+  toggleLayerLock: (id: string, kind: LayerKind) => void;
+  deleteLayerByRef: (ref: LayerRef) => void;
+
+  // Eyedropper apply
   applyPickedColor: (hex: string) => void;
+
+  // Draft lifecycle actions
+  loadDraftDocument: (draftId: string, title: string, doc: CanvasDocumentState) => void;
+  createNewEmptyStudio: () => void;
+  setActiveDraftMeta: (id: string | null, title: string) => void;
+  setDraftsList: (list: DraftMetadata[]) => void;
+  setAutoSaveStatus: (status: 'idle' | 'saving' | 'saved') => void;
 
   // UI actions
   setActiveTool: (tool: ToolId, openSheetOnMobile?: boolean) => void;
+  setSelectedLayer: (ref: LayerRef | null) => void;
   setSelectedTextId: (id: string | null) => void;
   setEditingTextId: (id: string | null) => void;
   setMobileSheetOpen: (open: boolean) => void;
   setExportModalOpen: (open: boolean) => void;
-  setPhase2Feature: (feature: Phase2FeatureKey | null) => void;
+  setDraftsModalOpen: (open: boolean) => void;
   setEyedropperTarget: (target: EyedropperTarget | null) => void;
+  setBrushSettings: (patch: Partial<BrushSettings>) => void;
+  setFilterSubTab: (tab: 'presets' | 'adjust') => void;
   setViewportZoom: (zoom: number) => void;
   setViewportPan: (pan: { x: number; y: number }) => void;
   resetViewport: () => void;
@@ -128,11 +195,15 @@ export interface EditorStoreState {
 }
 
 let toastSeq = 1;
-let textSeq = 1;
+let entitySeq = 1;
 
-function createTextId(): string {
-  textSeq += 1;
-  return `txt_${Date.now().toString(36)}_${textSeq}`;
+function nextId(prefix: string): string {
+  entitySeq += 1;
+  return `${prefix}_${Date.now().toString(36)}_${entitySeq}`;
+}
+
+export function createDraftId(): string {
+  return nextId('draft');
 }
 
 export const useEditorStore = create<EditorStoreState>()(
@@ -141,12 +212,19 @@ export const useEditorStore = create<EditorStoreState>()(
       doc: INITIAL_DOCUMENT,
 
       activeTool: 'photo',
+      selectedLayer: null,
       selectedTextId: null,
       editingTextId: null,
       mobileSheetOpen: false,
       exportModalOpen: false,
-      phase2Feature: null,
+      draftsModalOpen: false,
       eyedropperTarget: null,
+      brushSettings: {
+        mode: 'marker',
+        color: '#FFFFFF',
+        size: 16,
+      },
+      filterSubTab: 'presets',
       viewportZoom: 1,
       viewportPan: { x: 0, y: 0 },
       snapGuides: {
@@ -155,9 +233,14 @@ export const useEditorStore = create<EditorStoreState>()(
         safeBoundsWarning: false,
         snappedAngle: null,
       },
-      draggingTextOnMobile: false,
+      draggingLayerOnMobile: false,
       hoveringMobileTrash: false,
       toast: null,
+
+      activeDraftId: null,
+      activeDraftTitle: '未命名作品',
+      draftsList: [],
+      autoSaveStatus: 'idle',
 
       importPhoto: ({ src, width, height, name, palette, preserveLayout }) => {
         set((state) => {
@@ -176,6 +259,9 @@ export const useEditorStore = create<EditorStoreState>()(
                   gradientEnd: palette.gradientEnd,
                 };
 
+          const cleanTitle = name.replace(/\.[^/.]+$/, '').slice(0, 28) || '未命名作品';
+          const nextDraftId = state.activeDraftId ?? createDraftId();
+
           return {
             doc: {
               ...prev,
@@ -193,6 +279,9 @@ export const useEditorStore = create<EditorStoreState>()(
               background: nextBackground,
               palette,
             },
+            activeDraftId: nextDraftId,
+            activeDraftTitle: preserveLayout ? state.activeDraftTitle : cleanTitle,
+            selectedLayer: preserveLayout ? state.selectedLayer : null,
             selectedTextId: preserveLayout ? state.selectedTextId : null,
             editingTextId: null,
             eyedropperTarget: null,
@@ -216,7 +305,10 @@ export const useEditorStore = create<EditorStoreState>()(
               gradientAngle: 155,
             },
           },
+          activeDraftId: createDraftId(),
+          activeDraftTitle: '空白創作草稿',
           activeTool: 'text',
+          selectedLayer: null,
           selectedTextId: null,
           editingTextId: null,
           viewportZoom: 1,
@@ -243,11 +335,7 @@ export const useEditorStore = create<EditorStoreState>()(
       setRatio: (ratioId) => {
         set((state) => {
           const prev = state.doc;
-          const clampedTextLayers = prev.textLayers.map((layer) => ({
-            ...layer,
-            x: Math.min(0.92, Math.max(0.08, layer.x)),
-            y: Math.min(0.92, Math.max(0.08, layer.y)),
-          }));
+          const clampPos = (v: number) => Math.min(0.92, Math.max(0.08, v));
           const isOriginal = ratioId === 'original';
 
           return {
@@ -259,10 +347,16 @@ export const useEditorStore = create<EditorStoreState>()(
                 offsetX: 0,
                 offsetY: 0,
                 scale: 1,
-                fitMode: isOriginal ? 'cover' : prev.photoTransform.fitMode === 'custom' ? 'contain' : prev.photoTransform.fitMode,
+                fitMode: isOriginal
+                  ? 'cover'
+                  : prev.photoTransform.fitMode === 'custom'
+                    ? 'contain'
+                    : prev.photoTransform.fitMode,
                 cornerRadius: isOriginal ? 0 : prev.photoTransform.cornerRadius,
               },
-              textLayers: clampedTextLayers,
+              textLayers: prev.textLayers.map((l) => ({ ...l, x: clampPos(l.x), y: clampPos(l.y) })),
+              stickerLayers: prev.stickerLayers.map((l) => ({ ...l, x: clampPos(l.x), y: clampPos(l.y) })),
+              pipLayers: prev.pipLayers.map((l) => ({ ...l, x: clampPos(l.x), y: clampPos(l.y) })),
             },
           };
         });
@@ -339,8 +433,29 @@ export const useEditorStore = create<EditorStoreState>()(
         }));
       },
 
+      setAdjustments: (patch) => {
+        set((state) => ({
+          doc: {
+            ...state.doc,
+            adjustments: {
+              ...state.doc.adjustments,
+              ...patch,
+            },
+          },
+        }));
+      },
+
+      resetAdjustments: () => {
+        set((state) => ({
+          doc: {
+            ...state.doc,
+            adjustments: { ...DEFAULT_ADJUSTMENTS },
+          },
+        }));
+      },
+
       addTextLayer: (initialText = '輸入文字') => {
-        const id = createTextId();
+        const id = nextId('txt');
         const existingCount = get().doc.textLayers.length;
         const offsetStep = (existingCount % 4) * 0.04;
         const newLayer: TextLayerState = {
@@ -358,14 +473,18 @@ export const useEditorStore = create<EditorStoreState>()(
           letterSpacing: 0,
           lineHeight: 1.25,
           opacity: 1,
+          visible: true,
+          locked: false,
         };
 
         set((state) => ({
           doc: {
             ...state.doc,
             textLayers: [...state.doc.textLayers, newLayer],
+            layerOrder: [...state.doc.layerOrder, { id, kind: 'text' }],
           },
           activeTool: 'text',
+          selectedLayer: { id, kind: 'text' },
           selectedTextId: id,
           editingTextId: id,
         }));
@@ -389,7 +508,14 @@ export const useEditorStore = create<EditorStoreState>()(
           doc: {
             ...state.doc,
             textLayers: state.doc.textLayers.filter((layer) => layer.id !== id),
+            layerOrder: state.doc.layerOrder.filter(
+              (ref) => !(ref.kind === 'text' && ref.id === id),
+            ),
           },
+          selectedLayer:
+            state.selectedLayer?.kind === 'text' && state.selectedLayer.id === id
+              ? null
+              : state.selectedLayer,
           selectedTextId: state.selectedTextId === id ? null : state.selectedTextId,
           editingTextId: state.editingTextId === id ? null : state.editingTextId,
         }));
@@ -398,21 +524,24 @@ export const useEditorStore = create<EditorStoreState>()(
       duplicateTextLayer: (id) => {
         const source = get().doc.textLayers.find((layer) => layer.id === id);
         if (!source) return null;
-        const nextId = createTextId();
+        const copyId = nextId('txt');
         const copy: TextLayerState = {
           ...source,
-          id: nextId,
+          id: copyId,
           x: Math.min(0.88, source.x + 0.04),
           y: Math.min(0.88, source.y + 0.04),
+          locked: false,
         };
         set((state) => ({
           doc: {
             ...state.doc,
             textLayers: [...state.doc.textLayers, copy],
+            layerOrder: [...state.doc.layerOrder, { id: copyId, kind: 'text' }],
           },
-          selectedTextId: nextId,
+          selectedLayer: { id: copyId, kind: 'text' },
+          selectedTextId: copyId,
         }));
-        return nextId;
+        return copyId;
       },
 
       centerTextLayer: (id) => {
@@ -424,6 +553,330 @@ export const useEditorStore = create<EditorStoreState>()(
             ),
           },
         }));
+      },
+
+      addStickerLayer: (kind) => {
+        const def = getStickerDefinition(kind);
+        const id = nextId('stk');
+        const existingCount = get().doc.stickerLayers.length;
+        const offsetStep = (existingCount % 4) * 0.035;
+        const accent = get().doc.palette.ambientPrimary || def.defaults.accentColor;
+
+        const newSticker: StickerLayerState = {
+          id,
+          ...def.defaults,
+          accentColor: accent,
+          x: 0.5,
+          y: Math.min(0.82, 0.48 + offsetStep),
+          scale: 1,
+          angle: 0,
+          visible: true,
+          locked: false,
+        };
+
+        set((state) => ({
+          doc: {
+            ...state.doc,
+            stickerLayers: [...state.doc.stickerLayers, newSticker],
+            layerOrder: [...state.doc.layerOrder, { id, kind: 'sticker' }],
+          },
+          activeTool: 'sticker',
+          selectedLayer: { id, kind: 'sticker' },
+          selectedTextId: null,
+        }));
+
+        return id;
+      },
+
+      updateStickerLayer: (id, patch) => {
+        set((state) => ({
+          doc: {
+            ...state.doc,
+            stickerLayers: state.doc.stickerLayers.map((layer) =>
+              layer.id === id ? { ...layer, ...patch } : layer,
+            ),
+          },
+        }));
+      },
+
+      deleteStickerLayer: (id) => {
+        set((state) => ({
+          doc: {
+            ...state.doc,
+            stickerLayers: state.doc.stickerLayers.filter((layer) => layer.id !== id),
+            layerOrder: state.doc.layerOrder.filter(
+              (ref) => !(ref.kind === 'sticker' && ref.id === id),
+            ),
+          },
+          selectedLayer:
+            state.selectedLayer?.kind === 'sticker' && state.selectedLayer.id === id
+              ? null
+              : state.selectedLayer,
+        }));
+      },
+
+      duplicateStickerLayer: (id) => {
+        const source = get().doc.stickerLayers.find((layer) => layer.id === id);
+        if (!source) return null;
+        const copyId = nextId('stk');
+        const copy: StickerLayerState = {
+          ...source,
+          id: copyId,
+          x: Math.min(0.88, source.x + 0.04),
+          y: Math.min(0.88, source.y + 0.04),
+          locked: false,
+        };
+        set((state) => ({
+          doc: {
+            ...state.doc,
+            stickerLayers: [...state.doc.stickerLayers, copy],
+            layerOrder: [...state.doc.layerOrder, { id: copyId, kind: 'sticker' }],
+          },
+          selectedLayer: { id: copyId, kind: 'sticker' },
+          selectedTextId: null,
+        }));
+        return copyId;
+      },
+
+      centerStickerLayer: (id) => {
+        set((state) => ({
+          doc: {
+            ...state.doc,
+            stickerLayers: state.doc.stickerLayers.map((layer) =>
+              layer.id === id ? { ...layer, x: 0.5, y: 0.5, angle: 0 } : layer,
+            ),
+          },
+        }));
+      },
+
+      addPipLayer: ({ src, width, height }) => {
+        const id = nextId('pip');
+        const existingCount = get().doc.pipLayers.length;
+        const offsetStep = (existingCount % 4) * 0.04;
+        const newPip: PipLayerState = {
+          id,
+          src,
+          width,
+          height,
+          x: 0.5,
+          y: Math.min(0.8, 0.5 + offsetStep),
+          scale: 1,
+          angle: 0,
+          mask: 'rounded',
+          shadow: true,
+          border: true,
+          caption: 'CA Moment',
+          visible: true,
+          locked: false,
+        };
+
+        set((state) => ({
+          doc: {
+            ...state.doc,
+            pipLayers: [...state.doc.pipLayers, newPip],
+            layerOrder: [...state.doc.layerOrder, { id, kind: 'pip' }],
+          },
+          activeTool: 'sticker',
+          selectedLayer: { id, kind: 'pip' },
+          selectedTextId: null,
+        }));
+
+        return id;
+      },
+
+      updatePipLayer: (id, patch) => {
+        set((state) => ({
+          doc: {
+            ...state.doc,
+            pipLayers: state.doc.pipLayers.map((layer) =>
+              layer.id === id ? { ...layer, ...patch } : layer,
+            ),
+          },
+        }));
+      },
+
+      deletePipLayer: (id) => {
+        set((state) => ({
+          doc: {
+            ...state.doc,
+            pipLayers: state.doc.pipLayers.filter((layer) => layer.id !== id),
+            layerOrder: state.doc.layerOrder.filter(
+              (ref) => !(ref.kind === 'pip' && ref.id === id),
+            ),
+          },
+          selectedLayer:
+            state.selectedLayer?.kind === 'pip' && state.selectedLayer.id === id
+              ? null
+              : state.selectedLayer,
+        }));
+      },
+
+      duplicatePipLayer: (id) => {
+        const source = get().doc.pipLayers.find((layer) => layer.id === id);
+        if (!source) return null;
+        const copyId = nextId('pip');
+        const copy: PipLayerState = {
+          ...source,
+          id: copyId,
+          x: Math.min(0.88, source.x + 0.04),
+          y: Math.min(0.88, source.y + 0.04),
+          locked: false,
+        };
+        set((state) => ({
+          doc: {
+            ...state.doc,
+            pipLayers: [...state.doc.pipLayers, copy],
+            layerOrder: [...state.doc.layerOrder, { id: copyId, kind: 'pip' }],
+          },
+          selectedLayer: { id: copyId, kind: 'pip' },
+          selectedTextId: null,
+        }));
+        return copyId;
+      },
+
+      centerPipLayer: (id) => {
+        set((state) => ({
+          doc: {
+            ...state.doc,
+            pipLayers: state.doc.pipLayers.map((layer) =>
+              layer.id === id ? { ...layer, x: 0.5, y: 0.5, angle: 0 } : layer,
+            ),
+          },
+        }));
+      },
+
+      addBrushStroke: (stroke) => {
+        const id = nextId('str');
+        const full: BrushStroke = { id, ...stroke };
+        set((state) => ({
+          doc: {
+            ...state.doc,
+            drawingVisible: true,
+            brushStrokes: [...state.doc.brushStrokes, full],
+          },
+        }));
+        return id;
+      },
+
+      undoLastStroke: () => {
+        set((state) => ({
+          doc: {
+            ...state.doc,
+            brushStrokes: state.doc.brushStrokes.slice(0, -1),
+          },
+        }));
+      },
+
+      clearBrushStrokes: () => {
+        set((state) => ({
+          doc: {
+            ...state.doc,
+            brushStrokes: [],
+          },
+        }));
+      },
+
+      setDrawingVisible: (visible) => {
+        set((state) => ({
+          doc: {
+            ...state.doc,
+            drawingVisible: visible,
+          },
+        }));
+      },
+
+      moveLayerOrder: (id, kind, direction) => {
+        set((state) => {
+          const order = [...state.doc.layerOrder];
+          const idx = order.findIndex((ref) => ref.id === id && ref.kind === kind);
+          if (idx === -1) return state;
+          const targetIdx = direction === 'up' ? idx + 1 : idx - 1;
+          if (targetIdx < 0 || targetIdx >= order.length) return state;
+          const [moved] = order.splice(idx, 1);
+          order.splice(targetIdx, 0, moved);
+          return {
+            doc: {
+              ...state.doc,
+              layerOrder: order,
+            },
+          };
+        });
+      },
+
+      toggleLayerVisibility: (id, kind) => {
+        set((state) => {
+          if (kind === 'text') {
+            return {
+              doc: {
+                ...state.doc,
+                textLayers: state.doc.textLayers.map((l) =>
+                  l.id === id ? { ...l, visible: !l.visible } : l,
+                ),
+              },
+            };
+          }
+          if (kind === 'sticker') {
+            return {
+              doc: {
+                ...state.doc,
+                stickerLayers: state.doc.stickerLayers.map((l) =>
+                  l.id === id ? { ...l, visible: !l.visible } : l,
+                ),
+              },
+            };
+          }
+          return {
+            doc: {
+              ...state.doc,
+              pipLayers: state.doc.pipLayers.map((l) =>
+                l.id === id ? { ...l, visible: !l.visible } : l,
+              ),
+            },
+          };
+        });
+      },
+
+      toggleLayerLock: (id, kind) => {
+        set((state) => {
+          if (kind === 'text') {
+            return {
+              doc: {
+                ...state.doc,
+                textLayers: state.doc.textLayers.map((l) =>
+                  l.id === id ? { ...l, locked: !l.locked } : l,
+                ),
+              },
+            };
+          }
+          if (kind === 'sticker') {
+            return {
+              doc: {
+                ...state.doc,
+                stickerLayers: state.doc.stickerLayers.map((l) =>
+                  l.id === id ? { ...l, locked: !l.locked } : l,
+                ),
+              },
+            };
+          }
+          return {
+            doc: {
+              ...state.doc,
+              pipLayers: state.doc.pipLayers.map((l) =>
+                l.id === id ? { ...l, locked: !l.locked } : l,
+              ),
+            },
+          };
+        });
+      },
+
+      deleteLayerByRef: (ref) => {
+        if (ref.kind === 'text') {
+          get().deleteTextLayer(ref.id);
+        } else if (ref.kind === 'sticker') {
+          get().deleteStickerLayer(ref.id);
+        } else {
+          get().deletePipLayer(ref.id);
+        }
       },
 
       applyPickedColor: (hex) => {
@@ -438,10 +891,55 @@ export const useEditorStore = create<EditorStoreState>()(
           get().setBackground({ mode: 'custom-gradient', gradientStart: hex });
         } else if (eyedropperTarget === 'gradient-end') {
           get().setBackground({ mode: 'custom-gradient', gradientEnd: hex });
+        } else if (eyedropperTarget === 'draw-color') {
+          set((state) => ({
+            brushSettings: { ...state.brushSettings, color: hex },
+          }));
         }
 
         set({ eyedropperTarget: null });
       },
+
+      loadDraftDocument: (draftId, title, doc) => {
+        set({
+          doc,
+          activeDraftId: draftId,
+          activeDraftTitle: title,
+          selectedLayer: null,
+          selectedTextId: null,
+          editingTextId: null,
+          draftsModalOpen: false,
+          eyedropperTarget: null,
+          viewportZoom: 1,
+          viewportPan: { x: 0, y: 0 },
+          autoSaveStatus: 'saved',
+        });
+        useEditorStore.temporal.getState().clear();
+      },
+
+      createNewEmptyStudio: () => {
+        set({
+          doc: { ...INITIAL_DOCUMENT },
+          activeDraftId: null,
+          activeDraftTitle: '未命名作品',
+          activeTool: 'photo',
+          selectedLayer: null,
+          selectedTextId: null,
+          editingTextId: null,
+          draftsModalOpen: false,
+          eyedropperTarget: null,
+          viewportZoom: 1,
+          viewportPan: { x: 0, y: 0 },
+          autoSaveStatus: 'idle',
+        });
+        useEditorStore.temporal.getState().clear();
+      },
+
+      setActiveDraftMeta: (id, title) => set({ activeDraftId: id, activeDraftTitle: title }),
+
+      setDraftsList: (list) => set({ draftsList: list }),
+
+      setAutoSaveStatus: (status) => set({ autoSaveStatus: status }),
 
       setActiveTool: (tool, openSheetOnMobile = true) => {
         set({
@@ -451,7 +949,17 @@ export const useEditorStore = create<EditorStoreState>()(
         });
       },
 
-      setSelectedTextId: (id) => set({ selectedTextId: id }),
+      setSelectedLayer: (ref) =>
+        set({
+          selectedLayer: ref,
+          selectedTextId: ref?.kind === 'text' ? ref.id : null,
+        }),
+
+      setSelectedTextId: (id) =>
+        set({
+          selectedTextId: id,
+          selectedLayer: id ? { id, kind: 'text' } : null,
+        }),
 
       setEditingTextId: (id) => set({ editingTextId: id }),
 
@@ -459,9 +967,16 @@ export const useEditorStore = create<EditorStoreState>()(
 
       setExportModalOpen: (open) => set({ exportModalOpen: open, eyedropperTarget: null }),
 
-      setPhase2Feature: (feature) => set({ phase2Feature: feature }),
+      setDraftsModalOpen: (open) => set({ draftsModalOpen: open, eyedropperTarget: null }),
 
       setEyedropperTarget: (target) => set({ eyedropperTarget: target }),
+
+      setBrushSettings: (patch) =>
+        set((state) => ({
+          brushSettings: { ...state.brushSettings, ...patch },
+        })),
+
+      setFilterSubTab: (tab) => set({ filterSubTab: tab }),
 
       setViewportZoom: (zoom) =>
         set({ viewportZoom: Math.min(3, Math.max(0.5, Number(zoom.toFixed(2)))) }),
@@ -473,7 +988,7 @@ export const useEditorStore = create<EditorStoreState>()(
       setSnapGuides: (guides) => set({ snapGuides: guides }),
 
       setMobileTrashState: (dragging, hovering) =>
-        set({ draggingTextOnMobile: dragging, hoveringMobileTrash: hovering }),
+        set({ draggingLayerOnMobile: dragging, hoveringMobileTrash: hovering }),
 
       showToast: (message, tone = 'neutral') => {
         toastSeq += 1;

@@ -9,8 +9,12 @@ import { ensureFontsLoaded } from '../registries/fonts';
 import { resolveExportCanvasSize, resolveLogicalCanvasSize } from '../registries/ratios';
 import type { CanvasDocumentState, ExportFormat, ExportScale } from '../types/editor';
 import { drawCanvasBackground } from './backgroundRenderer';
+import { renderBrushLayerCanvas } from './brushRenderer';
 import { computeContainAndCoverScales } from './CanvasEngine';
 import { renderFilteredImageCanvas } from './filterPipeline';
+import { getCachedImage, loadImageElement } from './imageLoader';
+import { drawPipAtOrigin } from './pipRenderer';
+import { drawStickerAtOrigin } from './stickerRenderer';
 import { drawStyledTextAtOrigin } from './textRenderer';
 
 export interface RenderedExportResult {
@@ -56,10 +60,6 @@ function drawRoundedRectClip(
   ctx.closePath();
 }
 
-/**
- * Samples the average relative luminance (0..255) in the bottom-right region
- * where the CA vector watermark will be stamped.
- */
 function sampleRegionAverageLuminance(
   ctx: CanvasRenderingContext2D,
   x: number,
@@ -74,7 +74,6 @@ function sampleRegionAverageLuminance(
 
   let sum = 0;
   let count = 0;
-  // Stride by 4 pixels for speed while retaining exact corner luminosity
   for (let i = 0; i < data.length; i += 16) {
     sum += computeRelativeLuminance(data[i], data[i + 1], data[i + 2]);
     count += 1;
@@ -82,17 +81,27 @@ function sampleRegionAverageLuminance(
   return count > 0 ? sum / count : 0;
 }
 
+async function resolveOptionalImage(src: string | null): Promise<HTMLImageElement | null> {
+  if (!src) return null;
+  return getCachedImage(src) ?? (await loadImageElement(src).catch(() => null));
+}
+
 /**
  * Dedicated offscreen Export & Watermark Pipeline.
- * Completely independent from the editable Fabric canvas so the CA watermark
- * can never be accidentally moved, selected, or removed during editing.
+ * Composites background, filtered/adjusted base photo, unified z-order foreground layers
+ * (text, stickers, PiP), isolated brush ink layer, and finally the mandatory CA vector watermark.
  */
 export async function renderExportCanvas(
   doc: CanvasDocumentState,
   sourceImage: HTMLImageElement | null,
   scale: ExportScale,
 ): Promise<RenderedExportResult> {
-  await ensureFontsLoaded(doc.textLayers.map((layer) => layer.fontId));
+  const fontsNeeded = [
+    ...doc.textLayers.map((layer) => layer.fontId),
+    ...(doc.stickerLayers.length > 0 ? ['sans', 'mono', 'handwriting'] : []),
+    ...(doc.pipLayers.some((p) => p.mask === 'polaroid') ? ['handwriting'] : []),
+  ];
+  await ensureFontsLoaded(fontsNeeded);
 
   const logical = resolveLogicalCanvasSize(doc.ratioId, doc.photoWidth, doc.photoHeight);
   const { width, height } = resolveExportCanvasSize(
@@ -107,9 +116,7 @@ export async function renderExportCanvas(
   canvas.width = width;
   canvas.height = height;
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
-  if (!ctx) {
-    throw new Error('Canvas 2D context unavailable');
-  }
+  if (!ctx) throw new Error('Canvas 2D context unavailable');
 
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'high';
@@ -117,13 +124,14 @@ export async function renderExportCanvas(
   // 1. Background
   drawCanvasBackground(ctx, width, height, doc.background, sourceImage);
 
-  // 2. Main Photo with filter + exact transform + corner radius clip
+  // 2. Main Photo with filter + manual tone adjustments + transform + corner clip
   if (sourceImage && doc.photoSrc) {
     const filteredCanvas = renderFilteredImageCanvas(
       sourceImage,
       doc.filter.filterId,
       doc.filter.intensity,
       Math.max(width, height) * 1.35,
+      doc.adjustments,
     );
 
     const imgW = filteredCanvas.width;
@@ -153,17 +161,61 @@ export async function renderExportCanvas(
     ctx.restore();
   }
 
-  // 3. Vector Text Layers
-  for (const layer of doc.textLayers) {
-    ctx.save();
-    ctx.translate(layer.x * width, layer.y * height);
-    ctx.rotate((layer.angle * Math.PI) / 180);
-    ctx.scale(layer.scale, layer.scale);
-    drawStyledTextAtOrigin(ctx, layer, unitScale);
-    ctx.restore();
+  // Preload optional PiP & Sticker images in parallel
+  const stickerImgMap = new Map<string, HTMLImageElement | null>();
+  const pipImgMap = new Map<string, HTMLImageElement | null>();
+  await Promise.all([
+    ...doc.stickerLayers.map(async (st) => {
+      stickerImgMap.set(st.id, await resolveOptionalImage(st.coverImageSrc));
+    }),
+    ...doc.pipLayers.map(async (pip) => {
+      pipImgMap.set(pip.id, await resolveOptionalImage(pip.src));
+    }),
+  ]);
+
+  // 3. Unified Z-Order Foreground Layers (Text, Stickers, PiP)
+  const textById = new Map(doc.textLayers.map((l) => [l.id, l]));
+  const stickerById = new Map(doc.stickerLayers.map((l) => [l.id, l]));
+  const pipById = new Map(doc.pipLayers.map((l) => [l.id, l]));
+
+  for (const ref of doc.layerOrder) {
+    if (ref.kind === 'text') {
+      const layer = textById.get(ref.id);
+      if (!layer || !layer.visible) continue;
+      ctx.save();
+      ctx.translate(layer.x * width, layer.y * height);
+      ctx.rotate((layer.angle * Math.PI) / 180);
+      ctx.scale(layer.scale, layer.scale);
+      drawStyledTextAtOrigin(ctx, layer, unitScale);
+      ctx.restore();
+    } else if (ref.kind === 'sticker') {
+      const sticker = stickerById.get(ref.id);
+      if (!sticker || !sticker.visible) continue;
+      ctx.save();
+      ctx.translate(sticker.x * width, sticker.y * height);
+      ctx.rotate((sticker.angle * Math.PI) / 180);
+      ctx.scale(sticker.scale, sticker.scale);
+      drawStickerAtOrigin(ctx, sticker, unitScale, stickerImgMap.get(sticker.id) ?? null);
+      ctx.restore();
+    } else if (ref.kind === 'pip') {
+      const pip = pipById.get(ref.id);
+      if (!pip || !pip.visible) continue;
+      ctx.save();
+      ctx.translate(pip.x * width, pip.y * height);
+      ctx.rotate((pip.angle * Math.PI) / 180);
+      ctx.scale(pip.scale, pip.scale);
+      drawPipAtOrigin(ctx, pip, pipImgMap.get(pip.id) ?? null, unitScale);
+      ctx.restore();
+    }
   }
 
-  // 4. Mandatory Luminance-Adaptive Bottom-Right CA Vector Watermark
+  // 4. Isolated Brush Ink Layer (supports partial destination-out eraser)
+  if (doc.drawingVisible && doc.brushStrokes.length > 0) {
+    const inkCanvas = renderBrushLayerCanvas(width, height, doc.brushStrokes);
+    ctx.drawImage(inkCanvas, 0, 0, width, height);
+  }
+
+  // 5. Mandatory Luminance-Adaptive Bottom-Right CA Vector Watermark
   const wmRect = computeWatermarkLayout(width, height);
   const avgLum = sampleRegionAverageLuminance(
     ctx,
@@ -236,7 +288,11 @@ export function triggerBlobDownload(blob: Blob, filename: string): void {
 }
 
 export async function copyCanvasToClipboard(canvas: HTMLCanvasElement): Promise<boolean> {
-  if (typeof navigator === 'undefined' || !navigator.clipboard || typeof ClipboardItem === 'undefined') {
+  if (
+    typeof navigator === 'undefined' ||
+    !navigator.clipboard ||
+    typeof ClipboardItem === 'undefined'
+  ) {
     return false;
   }
   const pngBlob = await exportCanvasToBlob(canvas, 'png');

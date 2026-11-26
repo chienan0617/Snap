@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, type ChangeEvent } from 'react';
 import { COPY } from '../../constants/copy.zh-TW';
 import { loadPhotoFile } from '../../engine/imageLoader';
+import { useAutoSaveDrafts } from '../../hooks/useAutoSaveDrafts';
 import { useIsMobile } from '../../hooks/useIsMobile';
 import { useKeyboardShortcuts } from '../../hooks/useKeyboardShortcuts';
 import { useEditorStore } from '../../store/useEditorStore';
@@ -8,8 +9,8 @@ import { CanvasViewport } from '../canvas/CanvasViewport';
 import { EmptyUploadStage } from '../canvas/EmptyUploadStage';
 import { ImeTextOverlay } from '../canvas/ImeTextOverlay';
 import { MobileTrashZone } from '../canvas/MobileTrashZone';
+import { DraftsModal } from '../drafts/DraftsModal';
 import { ExportModal } from '../export/ExportModal';
-import { Phase2PreviewModal } from '../panels/Phase2PreviewModal';
 import { DesktopInspector } from './DesktopInspector';
 import { DesktopToolRail } from './DesktopToolRail';
 import { DesktopTopBar } from './DesktopTopBar';
@@ -18,15 +19,25 @@ import { MobileChrome } from './MobileChrome';
 export function StudioShell() {
   const isMobile = useIsMobile();
   const hasCanvas = useEditorStore((s) => s.doc.hasCanvas);
+  const hasPhoto = useEditorStore((s) => Boolean(s.doc.photoSrc));
   const palette = useEditorStore((s) => s.doc.palette);
   const toast = useEditorStore((s) => s.toast);
 
   const importPhoto = useEditorStore((s) => s.importPhoto);
+  const addPipLayer = useEditorStore((s) => s.addPipLayer);
   const startBlankCanvas = useEditorStore((s) => s.startBlankCanvas);
   const showToast = useEditorStore((s) => s.showToast);
   const clearToast = useEditorStore((s) => s.clearToast);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const pipInputRef = useRef<HTMLInputElement | null>(null);
+  const thumbnailCaptureRef = useRef<(() => string | null) | null>(null);
+
+  const captureThumbnail = useCallback(() => {
+    return thumbnailCaptureRef.current ? thumbnailCaptureRef.current() : null;
+  }, []);
+
+  const { saveCurrentNow } = useAutoSaveDrafts({ captureThumbnail });
 
   const handlePhotoFile = useCallback(
     async (file: File) => {
@@ -52,6 +63,19 @@ export function StudioShell() {
     [importPhoto, showToast],
   );
 
+  const handlePipFile = useCallback(
+    async (file: File) => {
+      try {
+        const loaded = await loadPhotoFile(file);
+        addPipLayer({ src: loaded.src, width: loaded.width, height: loaded.height });
+        showToast(COPY.toasts.pipAdded, 'success');
+      } catch {
+        showToast(COPY.emptyStage.invalidFile, 'error');
+      }
+    },
+    [addPipLayer, showToast],
+  );
+
   useKeyboardShortcuts({ onPasteImageFile: handlePhotoFile });
 
   useEffect(() => {
@@ -64,17 +88,25 @@ export function StudioShell() {
     fileInputRef.current?.click();
   }, []);
 
+  const triggerPipPicker = useCallback(() => {
+    pipInputRef.current?.click();
+  }, []);
+
   const handleFileInputChange = (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (file) {
-      void handlePhotoFile(file);
-    }
+    if (file) void handlePhotoFile(file);
+    e.target.value = '';
+  };
+
+  const handlePipInputChange = (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) void handlePipFile(file);
     e.target.value = '';
   };
 
   return (
     <div className="relative h-dvh w-screen overflow-hidden bg-[#0B0C10] text-[#F4F5F7] flex flex-col">
-      {/* Hidden shared file input */}
+      {/* Hidden base photo file input */}
       <input
         ref={fileInputRef}
         type="file"
@@ -84,26 +116,38 @@ export function StudioShell() {
         aria-label={COPY.emptyStage.uploadButton}
       />
 
+      {/* Hidden PiP overlay photo input */}
+      <input
+        ref={pipInputRef}
+        type="file"
+        accept="image/jpeg,image/png,image/webp,image/heic,image/avif,image/*"
+        onChange={handlePipInputChange}
+        className="sr-only"
+        aria-label={COPY.sticker.addPipButton}
+      />
+
       {/* Signature Visual Move: Photo-reactive subtle ambient darkroom glow */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none fixed inset-0 overflow-hidden z-0"
-      >
+      {hasCanvas && hasPhoto && (
         <div
-          style={{
-            background: `radial-gradient(circle at 30% 24%, ${palette.ambientPrimary} 0%, transparent 56%)`,
-            opacity: hasCanvas ? 0.16 : 0.08,
-          }}
-          className="absolute -inset-24 blur-[96px] transition-all duration-700"
-        />
-        <div
-          style={{
-            background: `radial-gradient(circle at 74% 78%, ${palette.ambientSecondary} 0%, transparent 54%)`,
-            opacity: hasCanvas ? 0.14 : 0.06,
-          }}
-          className="absolute -inset-24 blur-[96px] transition-all duration-700"
-        />
-      </div>
+          aria-hidden="true"
+          className="pointer-events-none fixed inset-0 overflow-hidden z-0"
+        >
+          <div
+            style={{
+              background: `radial-gradient(circle at 30% 24%, ${palette.ambientPrimary} 0%, transparent 56%)`,
+              opacity: 0.16,
+            }}
+            className="absolute -inset-24 blur-[96px] transition-all duration-700"
+          />
+          <div
+            style={{
+              background: `radial-gradient(circle at 74% 78%, ${palette.ambientSecondary} 0%, transparent 54%)`,
+              opacity: 0.14,
+            }}
+            className="absolute -inset-24 blur-[96px] transition-all duration-700"
+          />
+        </div>
+      )}
 
       {/* Desktop workbench layout (>= 768px) */}
       {!isMobile ? (
@@ -113,7 +157,11 @@ export function StudioShell() {
             <DesktopToolRail />
             <main className="flex-1 min-w-0 h-full relative">
               {hasCanvas ? (
-                <CanvasViewport isMobile={false} onDropImageFile={handlePhotoFile} />
+                <CanvasViewport
+                  isMobile={false}
+                  onDropImageFile={handlePhotoFile}
+                  thumbnailCaptureRef={thumbnailCaptureRef}
+                />
               ) : (
                 <EmptyUploadStage
                   onSelectFile={handlePhotoFile}
@@ -125,7 +173,10 @@ export function StudioShell() {
                 />
               )}
             </main>
-            <DesktopInspector onRequestUpload={triggerFilePicker} />
+            <DesktopInspector
+              onRequestUpload={triggerFilePicker}
+              onRequestPipUpload={triggerPipPicker}
+            />
           </div>
         </div>
       ) : (
@@ -133,7 +184,11 @@ export function StudioShell() {
         <div className="relative z-10 h-full w-full">
           <main className="h-full w-full relative">
             {hasCanvas ? (
-              <CanvasViewport isMobile={true} onDropImageFile={handlePhotoFile} />
+              <CanvasViewport
+                isMobile={true}
+                onDropImageFile={handlePhotoFile}
+                thumbnailCaptureRef={thumbnailCaptureRef}
+              />
             ) : (
               <EmptyUploadStage
                 onSelectFile={handlePhotoFile}
@@ -145,7 +200,10 @@ export function StudioShell() {
               />
             )}
           </main>
-          <MobileChrome onRequestUpload={triggerFilePicker} />
+          <MobileChrome
+            onRequestUpload={triggerFilePicker}
+            onRequestPipUpload={triggerPipPicker}
+          />
           <MobileTrashZone />
         </div>
       )}
@@ -156,8 +214,8 @@ export function StudioShell() {
       {/* Export Modal with live watermarked preview */}
       <ExportModal />
 
-      {/* Honest Phase 2 Preview Modal */}
-      <Phase2PreviewModal />
+      {/* Local IndexedDB Drafts Library Modal */}
+      <DraftsModal onSaveCurrentNow={saveCurrentNow} />
 
       {/* Subtle glass status toast */}
       {toast && (

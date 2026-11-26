@@ -58,7 +58,7 @@ export function BackgroundPanel() {
           })}
         </div>
         {!hasPhoto && (
-          <p className="mt-2 text-[11px] text-[#878C99]">{COPY.background.blurNeedsPhoto}</p>
+          <p className="mt-2 text-[11px] text-[#A6ABB8]">{COPY.background.blurNeedsPhoto}</p>
         )}
       </section>
 

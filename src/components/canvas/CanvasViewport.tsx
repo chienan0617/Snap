@@ -1,30 +1,39 @@
-import { useEffect, useRef, useState, type DragEvent, type WheelEvent } from 'react';
-import { Minus, Pipette, Plus, RotateCcw, X } from 'lucide-react';
+import { useEffect, useRef, useState, type DragEvent, type MutableRefObject, type WheelEvent } from 'react';
+import { Minus, PenTool, Pipette, Plus, RotateCcw, X } from 'lucide-react';
 import { COPY } from '../../constants/copy.zh-TW';
 import { CanvasEngine } from '../../engine/CanvasEngine';
 import { getCachedImage, loadImageElement } from '../../engine/imageLoader';
 import { ensureFontsLoaded } from '../../registries/fonts';
 import { useEditorStore } from '../../store/useEditorStore';
+import { DrawingOverlay } from './DrawingOverlay';
 
 interface CanvasViewportProps {
   isMobile: boolean;
   onDropImageFile: (file: File) => void;
+  thumbnailCaptureRef: MutableRefObject<(() => string | null) | null>;
 }
 
-export function CanvasViewport({ isMobile, onDropImageFile }: CanvasViewportProps) {
+export function CanvasViewport({
+  isMobile,
+  onDropImageFile,
+  thumbnailCaptureRef,
+}: CanvasViewportProps) {
   const doc = useEditorStore((s) => s.doc);
-  const selectedTextId = useEditorStore((s) => s.selectedTextId);
+  const activeTool = useEditorStore((s) => s.activeTool);
+  const selectedLayer = useEditorStore((s) => s.selectedLayer);
   const editingTextId = useEditorStore((s) => s.editingTextId);
   const eyedropperTarget = useEditorStore((s) => s.eyedropperTarget);
   const viewportZoom = useEditorStore((s) => s.viewportZoom);
   const viewportPan = useEditorStore((s) => s.viewportPan);
   const snapGuides = useEditorStore((s) => s.snapGuides);
 
-  const setSelectedTextId = useEditorStore((s) => s.setSelectedTextId);
+  const setSelectedLayer = useEditorStore((s) => s.setSelectedLayer);
   const setEditingTextId = useEditorStore((s) => s.setEditingTextId);
   const setActiveTool = useEditorStore((s) => s.setActiveTool);
   const updateTextLayer = useEditorStore((s) => s.updateTextLayer);
-  const deleteTextLayer = useEditorStore((s) => s.deleteTextLayer);
+  const updateStickerLayer = useEditorStore((s) => s.updateStickerLayer);
+  const updatePipLayer = useEditorStore((s) => s.updatePipLayer);
+  const deleteLayerByRef = useEditorStore((s) => s.deleteLayerByRef);
   const updatePhotoTransform = useEditorStore((s) => s.updatePhotoTransform);
   const setSnapGuides = useEditorStore((s) => s.setSnapGuides);
   const setMobileTrashState = useEditorStore((s) => s.setMobileTrashState);
@@ -41,11 +50,18 @@ export function CanvasViewport({ isMobile, onDropImageFile }: CanvasViewportProp
   const [stageBounds, setStageBounds] = useState({ width: 420, height: 640 });
   const [canvasDisplaySize, setCanvasDisplaySize] = useState({ width: 320, height: 568 });
   const [dragOver, setDragOver] = useState(false);
-  const [photoLoadedTick, setPhotoLoadedTick] = useState(0);
+  const [assetsLoadedTick, setAssetsLoadedTick] = useState(0);
   const [fontsLoadedTick, setFontsLoadedTick] = useState(0);
 
-  // Panning drag state for desktop Space+Drag or Middle-Mouse drag
-  const panDragRef = useRef<{ active: boolean; startX: number; startY: number; origX: number; origY: number }>({
+  const isDrawingActive = activeTool === 'draw' && !eyedropperTarget && !editingTextId;
+
+  const panDragRef = useRef<{
+    active: boolean;
+    startX: number;
+    startY: number;
+    origX: number;
+    origY: number;
+  }>({
     active: false,
     startX: 0,
     startY: 0,
@@ -59,31 +75,25 @@ export function CanvasViewport({ isMobile, onDropImageFile }: CanvasViewportProp
     if (!el) return;
 
     const engine = new CanvasEngine(el, {
-      onSelectText: (id) => {
-        setSelectedTextId(id);
-        if (id) {
+      onSelectLayer: (ref) => {
+        setSelectedLayer(ref);
+        if (ref?.kind === 'text') {
           setActiveTool('text', false);
+        } else if (ref?.kind === 'sticker' || ref?.kind === 'pip') {
+          setActiveTool('sticker', false);
         }
       },
       onEditText: (id) => {
-        setSelectedTextId(id);
+        setSelectedLayer({ id, kind: 'text' });
         setEditingTextId(id);
       },
-      onCommitTextTransform: (id, patch) => {
-        updateTextLayer(id, patch);
-      },
-      onCommitPhotoTransform: (patch) => {
-        updatePhotoTransform(patch);
-      },
-      onSnapGuidesChange: (guides) => {
-        setSnapGuides(guides);
-      },
-      onMobileTextDragState: (dragging, hovering) => {
-        setMobileTrashState(dragging, hovering);
-      },
-      onDeleteTextByTrash: (id) => {
-        deleteTextLayer(id);
-      },
+      onCommitTextTransform: (id, patch) => updateTextLayer(id, patch),
+      onCommitStickerTransform: (id, patch) => updateStickerLayer(id, patch),
+      onCommitPipTransform: (id, patch) => updatePipLayer(id, patch),
+      onCommitPhotoTransform: (patch) => updatePhotoTransform(patch),
+      onSnapGuidesChange: (guides) => setSnapGuides(guides),
+      onMobileLayerDragState: (dragging, hovering) => setMobileTrashState(dragging, hovering),
+      onDeleteLayerByTrash: (ref) => deleteLayerByRef(ref),
       onPickColor: (hex) => {
         applyPickedColor(hex);
         showToast(`${COPY.toasts.colorPicked} ${hex}`, 'success');
@@ -91,24 +101,30 @@ export function CanvasViewport({ isMobile, onDropImageFile }: CanvasViewportProp
     });
 
     engineRef.current = engine;
+    thumbnailCaptureRef.current = () => engine.captureThumbnailDataUrl(320);
+
     return () => {
+      thumbnailCaptureRef.current = null;
       engine.dispose();
       engineRef.current = null;
     };
   }, [
     applyPickedColor,
-    deleteTextLayer,
+    deleteLayerByRef,
     setActiveTool,
     setEditingTextId,
     setMobileTrashState,
-    setSelectedTextId,
+    setSelectedLayer,
     setSnapGuides,
     showToast,
+    thumbnailCaptureRef,
     updatePhotoTransform,
+    updatePipLayer,
+    updateStickerLayer,
     updateTextLayer,
   ]);
 
-  // Keep responsive container measurements
+  // Responsive stage bounds
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
@@ -129,49 +145,60 @@ export function CanvasViewport({ isMobile, onDropImageFile }: CanvasViewportProp
     return () => observer.disconnect();
   }, [isMobile]);
 
-  // Sync mobile viewport flag & eyedropper mode
   useEffect(() => {
     engineRef.current?.setMobileMode(isMobile);
   }, [isMobile]);
 
   useEffect(() => {
-    engineRef.current?.setEyedropperEnabled(Boolean(eyedropperTarget));
-  }, [eyedropperTarget]);
+    engineRef.current?.setInteractionModes(Boolean(eyedropperTarget), isDrawingActive);
+  }, [eyedropperTarget, isDrawingActive]);
 
-  // Ensure photo HTMLImageElement is loaded into engine (survives Undo/Redo switches)
+  // Preload base photo + any Sticker covers + PiP images so drafts & Undo restore instantly
+  const secondaryImageKey = [
+    ...doc.stickerLayers.map((s) => s.coverImageSrc || ''),
+    ...doc.pipLayers.map((p) => p.src),
+  ].join('|');
+
   useEffect(() => {
     const engine = engineRef.current;
     if (!engine) return;
-
-    if (!doc.photoSrc) {
-      engine.setSourceImage(null);
-      setPhotoLoadedTick((t) => t + 1);
-      return;
-    }
-
-    const cached = getCachedImage(doc.photoSrc);
-    if (cached) {
-      engine.setSourceImage(cached);
-      setPhotoLoadedTick((t) => t + 1);
-      return;
-    }
-
     let cancelled = false;
-    loadImageElement(doc.photoSrc)
-      .then((img) => {
-        if (cancelled) return;
-        engineRef.current?.setSourceImage(img);
-        setPhotoLoadedTick((t) => t + 1);
-      })
-      .catch(() => undefined);
 
+    const loadAll = async () => {
+      if (!doc.photoSrc) {
+        engine.setSourceImage(null);
+      } else {
+        const cached = getCachedImage(doc.photoSrc);
+        if (cached) {
+          engine.setSourceImage(cached);
+        } else {
+          const img = await loadImageElement(doc.photoSrc).catch(() => null);
+          if (!cancelled) engineRef.current?.setSourceImage(img);
+        }
+      }
+
+      const extras = secondaryImageKey.split('|').filter(Boolean);
+      const missing = extras.filter((src) => !getCachedImage(src));
+      if (missing.length > 0) {
+        await Promise.allSettled(missing.map((src) => loadImageElement(src)));
+      }
+
+      if (!cancelled) setAssetsLoadedTick((t) => t + 1);
+    };
+
+    void loadAll();
     return () => {
       cancelled = true;
     };
-  }, [doc.photoSrc]);
+  }, [doc.photoSrc, secondaryImageKey]);
 
-  // Load web fonts used by current text layers and re-render once ready
-  const usedFontsKey = doc.textLayers.map((l) => l.fontId).join(',');
+  // Ensure fonts used by text layers and sticker/polaroid cards are loaded
+  const usedFontsKey = [
+    ...doc.textLayers.map((l) => l.fontId),
+    ...(doc.stickerLayers.length > 0 ? ['sans', 'mono', 'handwriting'] : []),
+    ...(doc.pipLayers.some((p) => p.mask === 'polaroid') ? ['handwriting'] : []),
+  ].join(',');
+
   useEffect(() => {
     if (!usedFontsKey) return;
     let cancelled = false;
@@ -189,14 +216,14 @@ export function CanvasViewport({ isMobile, onDropImageFile }: CanvasViewportProp
     if (!engine) return;
     engine.syncDocument(
       doc,
-      selectedTextId,
+      selectedLayer,
       editingTextId,
       stageBounds.width,
       stageBounds.height,
     );
     const sz = engine.getDisplaySize();
     setCanvasDisplaySize({ width: sz.width, height: sz.height });
-  }, [doc, selectedTextId, editingTextId, stageBounds, photoLoadedTick, fontsLoadedTick]);
+  }, [doc, selectedLayer, editingTextId, stageBounds, assetsLoadedTick, fontsLoadedTick]);
 
   const handleWheel = (e: WheelEvent<HTMLDivElement>) => {
     if (isMobile) return;
@@ -279,6 +306,17 @@ export function CanvasViewport({ isMobile, onDropImageFile }: CanvasViewportProp
         </div>
       )}
 
+      {/* Drawing mode subtle hint banner */}
+      {isDrawingActive && (
+        <div
+          role="status"
+          className="absolute top-16 md:top-4 left-1/2 -translate-x-1/2 z-30 flex items-center gap-2 px-3.5 py-1.5 rounded-full glass-bar text-xs font-medium text-[#F4F5F7] max-w-[90vw]"
+        >
+          <PenTool className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} aria-hidden="true" />
+          <span className="truncate">{COPY.draw.banner}</span>
+        </div>
+      )}
+
       {/* Drag-over replacement indicator */}
       {dragOver && (
         <div className="pointer-events-none absolute inset-4 z-30 rounded-3xl border border-dashed border-white/50 bg-[#0B0C10]/65 backdrop-blur-sm flex items-center justify-center">
@@ -297,6 +335,14 @@ export function CanvasViewport({ isMobile, onDropImageFile }: CanvasViewportProp
         className="relative rounded-xl overflow-hidden studio-stage-shadow"
       >
         <canvas ref={canvasElRef} aria-label="CA Studio 影像創作畫布" />
+
+        {/* Live 60fps Smooth Freehand Drawing Overlay */}
+        {isDrawingActive && (
+          <DrawingOverlay
+            width={canvasDisplaySize.width}
+            height={canvasDisplaySize.height}
+          />
+        )}
 
         {/* Magnetic Alignment & Safe Margin Overlay */}
         <div
@@ -320,7 +366,7 @@ export function CanvasViewport({ isMobile, onDropImageFile }: CanvasViewportProp
         </div>
       </div>
 
-      {/* Desktop subtle zoom controls + text editing hint */}
+      {/* Desktop zoom pill */}
       {!isMobile && (
         <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-20 flex items-center gap-3">
           <div className="flex items-center gap-1 px-2 py-1 rounded-full glass-bar">
@@ -359,7 +405,7 @@ export function CanvasViewport({ isMobile, onDropImageFile }: CanvasViewportProp
               </button>
             )}
           </div>
-          {doc.textLayers.length > 0 && (
+          {doc.textLayers.length > 0 && !isDrawingActive && (
             <span className="hidden lg:inline-block px-3 py-1.5 rounded-full glass-bar text-[11px] text-[#B4B8C2]">
               {COPY.text.doubleClickHint}
             </span>

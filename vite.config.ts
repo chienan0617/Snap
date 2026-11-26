@@ -3,8 +3,16 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 
+const realRoot = fs.realpathSync(process.cwd());
+if (process.cwd() !== realRoot) {
+  // Align Node cwd with realpath on Windows cross-drive junctions so Vite dev transforms,
+  // esbuild optimizeDeps, and Rollup production builds share one canonical root path.
+  process.chdir(realRoot);
+}
+
 export default defineConfig({
-  root: fs.realpathSync(process.cwd()),
+  root: realRoot,
+  base: '/snap/',
   plugins: [react(), tailwindcss()],
   build: {
     target: 'es2020',

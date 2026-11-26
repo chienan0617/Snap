@@ -1,4 +1,4 @@
-import { Download, FolderClock, Redo2, Undo2 } from 'lucide-react';
+import { Check, Download, FolderClock, Redo2, Undo2 } from 'lucide-react';
 import { useStore } from 'zustand';
 import caLogoUrl from '../../assets/ca-logo.svg';
 import { COPY } from '../../constants/copy.zh-TW';
@@ -8,9 +8,11 @@ import { useEditorStore } from '../../store/useEditorStore';
 export function DesktopTopBar() {
   const hasCanvas = useEditorStore((s) => s.doc.hasCanvas);
   const ratioId = useEditorStore((s) => s.doc.ratioId);
+  const draftsCount = useEditorStore((s) => s.draftsList.length);
+  const autoSaveStatus = useEditorStore((s) => s.autoSaveStatus);
   const setRatio = useEditorStore((s) => s.setRatio);
   const setExportModalOpen = useEditorStore((s) => s.setExportModalOpen);
-  const setPhase2Feature = useEditorStore((s) => s.setPhase2Feature);
+  const setDraftsModalOpen = useEditorStore((s) => s.setDraftsModalOpen);
   const showToast = useEditorStore((s) => s.showToast);
 
   const pastCount = useStore(useEditorStore.temporal, (s) => s.pastStates.length);
@@ -30,19 +32,35 @@ export function DesktopTopBar() {
 
   return (
     <header className="h-14 px-4 flex items-center justify-between gap-4 border-b border-white/10 bg-[#101116]/75 backdrop-blur-xl z-20 shrink-0">
-      {/* Brand identity: Official rounded black square CA_logo */}
-      <div className="flex items-center gap-2.5 min-w-0">
-        <div className="w-8 h-8 rounded-lg overflow-hidden border border-white/20 shrink-0">
-          <img src={caLogoUrl} alt="CA Studio" className="w-full h-full object-cover" />
+      {/* Brand identity + subtle auto-save indicator */}
+      <div className="flex items-center gap-3 min-w-0">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className="w-8 h-8 rounded-lg overflow-hidden border border-white/20 shrink-0">
+            <img src={caLogoUrl} alt="CA Studio" className="w-full h-full object-cover" />
+          </div>
+          <span className="text-sm font-semibold tracking-tight text-[#F4F5F7] truncate">
+            {COPY.brand.name}
+          </span>
         </div>
-        <span className="text-sm font-semibold tracking-tight text-[#F4F5F7] truncate">
-          {COPY.brand.name}
-        </span>
+
+        {hasCanvas && autoSaveStatus !== 'idle' && (
+          <span className="hidden lg:inline-flex items-center gap-1 text-[11px] text-[#A6ABB8]">
+            {autoSaveStatus === 'saved' && (
+              <Check className="w-3 h-3 text-[#B4B8C2]" strokeWidth={2} aria-hidden="true" />
+            )}
+            <span>
+              {autoSaveStatus === 'saving' ? COPY.topBar.saving : COPY.topBar.saved}
+            </span>
+          </span>
+        )}
       </div>
 
       {/* Center aspect ratio segmented capsules */}
       {hasCanvas && (
-        <nav aria-label="畫布比例快速切換" className="flex items-center gap-1 p-1 rounded-full bg-white/[0.04] border border-white/10">
+        <nav
+          aria-label="畫布比例快速切換"
+          className="flex items-center gap-1 p-1 rounded-full bg-white/[0.04] border border-white/10"
+        >
           {RATIO_REGISTRY.map((ratio) => {
             const active = ratioId === ratio.id;
             return (
@@ -64,7 +82,7 @@ export function DesktopTopBar() {
         </nav>
       )}
 
-      {/* Right actions: Undo/Redo, Phase 2 Drafts preview, Export */}
+      {/* Right actions: Undo/Redo, Live Local Drafts Library, Export */}
       <div className="flex items-center gap-2">
         <div className="flex items-center gap-1">
           <button
@@ -91,21 +109,23 @@ export function DesktopTopBar() {
 
         <button
           type="button"
-          onClick={() => setPhase2Feature('drafts')}
-          className="h-9 px-3 rounded-full glass-capsule flex items-center gap-1.5 text-xs font-medium text-[#B4B8C2] hover:text-white cursor-pointer"
+          onClick={() => setDraftsModalOpen(true)}
+          className="h-9 px-3 rounded-full glass-capsule flex items-center gap-1.5 text-xs font-medium text-[#F4F5F7] cursor-pointer"
         >
           <FolderClock className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />
           <span>{COPY.topBar.drafts}</span>
-          <span className="px-1.5 py-0.5 rounded-full bg-white/10 text-[10px] font-numeric text-[#878C99]">
-            P2
-          </span>
+          {draftsCount > 0 && (
+            <span className="px-1.5 py-0.5 rounded-full bg-white/12 text-[11px] font-numeric text-[#F4F5F7]">
+              {draftsCount}
+            </span>
+          )}
         </button>
 
         <button
           type="button"
           disabled={!hasCanvas}
           onClick={() => setExportModalOpen(true)}
-          className="h-9 px-4 rounded-full bg-[#F4F5F7] text-[#0B0C10] text-xs font-semibold flex items-center gap-1.5 hover:bg-white active:scale-[0.98] disabled:opacity-35 disabled:cursor-not-allowed transition-all cursor-pointer"
+          className="h-9 px-4 rounded-full btn-primary-ivory text-xs font-semibold flex items-center gap-1.5 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
         >
           <Download className="w-3.5 h-3.5" strokeWidth={2} aria-hidden="true" />
           <span>{COPY.topBar.export}</span>

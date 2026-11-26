@@ -2,6 +2,7 @@ import {
   Crop,
   Download,
   FolderClock,
+  Layers,
   Palette,
   PenTool,
   Redo2,
@@ -18,34 +19,39 @@ import { COPY } from '../../constants/copy.zh-TW';
 import { TOOL_REGISTRY, type ToolDefinition } from '../../registries/tools';
 import { useEditorStore } from '../../store/useEditorStore';
 import { BackgroundPanel } from '../panels/BackgroundPanel';
+import { DrawPanel } from '../panels/DrawPanel';
 import { FilterPanel } from '../panels/FilterPanel';
+import { LayersPanel } from '../panels/LayersPanel';
 import { RatioPhotoPanel } from '../panels/RatioPhotoPanel';
+import { StickerPanel } from '../panels/StickerPanel';
 import { TextInspectorPanel } from '../panels/TextInspectorPanel';
 
 const ICON_MAP: Record<ToolDefinition['iconName'], LucideIcon> = {
   Crop,
   Palette,
   Type,
-  SlidersHorizontal,
   Sticker,
   PenTool,
+  SlidersHorizontal,
+  Layers,
 };
 
 interface MobileChromeProps {
   onRequestUpload: () => void;
+  onRequestPipUpload: () => void;
 }
 
-export function MobileChrome({ onRequestUpload }: MobileChromeProps) {
+export function MobileChrome({ onRequestUpload, onRequestPipUpload }: MobileChromeProps) {
   const hasCanvas = useEditorStore((s) => s.doc.hasCanvas);
   const activeTool = useEditorStore((s) => s.activeTool);
   const mobileSheetOpen = useEditorStore((s) => s.mobileSheetOpen);
   const editingTextId = useEditorStore((s) => s.editingTextId);
-  const draggingTextOnMobile = useEditorStore((s) => s.draggingTextOnMobile);
+  const draggingLayerOnMobile = useEditorStore((s) => s.draggingLayerOnMobile);
 
   const setActiveTool = useEditorStore((s) => s.setActiveTool);
   const setMobileSheetOpen = useEditorStore((s) => s.setMobileSheetOpen);
   const setExportModalOpen = useEditorStore((s) => s.setExportModalOpen);
-  const setPhase2Feature = useEditorStore((s) => s.setPhase2Feature);
+  const setDraftsModalOpen = useEditorStore((s) => s.setDraftsModalOpen);
   const addTextLayer = useEditorStore((s) => s.addTextLayer);
   const showToast = useEditorStore((s) => s.showToast);
 
@@ -98,9 +104,9 @@ export function MobileChrome({ onRequestUpload }: MobileChromeProps) {
         <div className="flex items-center gap-2 pointer-events-auto">
           <button
             type="button"
-            aria-label={`${COPY.topBar.drafts}（${COPY.phase2.label}）`}
-            onClick={() => setPhase2Feature('drafts')}
-            className="w-11 h-11 rounded-full glass-bar flex items-center justify-center text-[#B4B8C2] cursor-pointer"
+            aria-label={COPY.topBar.drafts}
+            onClick={() => setDraftsModalOpen(true)}
+            className="w-11 h-11 rounded-full glass-bar flex items-center justify-center text-[#F4F5F7] cursor-pointer"
           >
             <FolderClock className="w-[18px] h-[18px]" strokeWidth={1.75} aria-hidden="true" />
           </button>
@@ -109,7 +115,7 @@ export function MobileChrome({ onRequestUpload }: MobileChromeProps) {
             <button
               type="button"
               onClick={() => setExportModalOpen(true)}
-              className="min-h-[44px] px-4 rounded-full bg-[#F4F5F7] text-[#0B0C10] text-xs font-semibold flex items-center gap-1.5 shadow-[0_8px_24px_rgba(0,0,0,0.55)] active:scale-[0.97] transition-transform cursor-pointer"
+              className="min-h-[44px] px-4 rounded-full btn-primary-ivory text-xs font-semibold flex items-center gap-1.5 shadow-[0_8px_24px_rgba(0,0,0,0.55)] cursor-pointer"
             >
               <Download className="w-4 h-4" strokeWidth={2} aria-hidden="true" />
               <span>{COPY.topBar.export}</span>
@@ -119,27 +125,24 @@ export function MobileChrome({ onRequestUpload }: MobileChromeProps) {
       </header>
 
       {/* IG Story-style right-edge circular glass tool rail (>=44px touch targets, 8px gap) */}
-      {hasCanvas && !draggingTextOnMobile && (
+      {hasCanvas && !draggingLayerOnMobile && (
         <nav
           aria-label="行動版創作工具列"
-          className="fixed right-3 top-1/2 -translate-y-1/2 z-20 flex flex-col items-center gap-2"
+          className="fixed right-3.5 top-1/2 -translate-y-1/2 z-20 flex flex-col items-center gap-2"
         >
           {TOOL_REGISTRY.map((tool) => {
             const Icon = ICON_MAP[tool.iconName];
-            const isPhase2 = tool.status === 'phase2';
-            const isActive = !isPhase2 && mobileSheetOpen && activeTool === tool.id;
+            const isActive =
+              (mobileSheetOpen && activeTool === tool.id) ||
+              (tool.id === 'draw' && activeTool === 'draw');
 
             return (
               <button
                 key={tool.id}
                 type="button"
-                aria-label={isPhase2 ? `${tool.label}（${COPY.phase2.label}）` : tool.label}
+                aria-label={tool.label}
                 aria-pressed={isActive}
                 onClick={() => {
-                  if (isPhase2 && tool.phase2Key) {
-                    setPhase2Feature(tool.phase2Key);
-                    return;
-                  }
                   if (tool.id === 'text' && useEditorStore.getState().doc.textLayers.length === 0) {
                     addTextLayer('輸入文字');
                     return;
@@ -150,20 +153,11 @@ export function MobileChrome({ onRequestUpload }: MobileChromeProps) {
                     setActiveTool(tool.id, true);
                   }
                 }}
-                className={`relative w-11 h-11 rounded-full glass-bar flex items-center justify-center transition-all cursor-pointer ${
-                  isActive
-                    ? 'bg-white/24 border-white/45 text-white'
-                    : isPhase2
-                      ? 'text-[#878C99]'
-                      : 'text-[#F4F5F7]'
+                className={`w-11 h-11 rounded-full glass-bar flex items-center justify-center transition-all cursor-pointer ${
+                  isActive ? 'bg-white/24 border-white/45 text-white' : 'text-[#F4F5F7]'
                 }`}
               >
                 <Icon className="w-[19px] h-[19px]" strokeWidth={1.75} aria-hidden="true" />
-                {isPhase2 && (
-                  <span className="absolute -bottom-1 -right-1 px-1 rounded-full bg-[#13151B] border border-white/20 font-numeric text-[10px] text-[#B4B8C2]">
-                    P2
-                  </span>
-                )}
               </button>
             );
           })}
@@ -171,7 +165,7 @@ export function MobileChrome({ onRequestUpload }: MobileChromeProps) {
       )}
 
       {/* Slide-up glass bottom sheet */}
-      {hasCanvas && mobileSheetOpen && !draggingTextOnMobile && (
+      {hasCanvas && mobileSheetOpen && !draggingLayerOnMobile && (
         <div
           role="dialog"
           aria-label={activeToolDef.label}
@@ -195,8 +189,14 @@ export function MobileChrome({ onRequestUpload }: MobileChromeProps) {
               <BackgroundPanel />
             ) : activeTool === 'text' ? (
               <TextInspectorPanel />
-            ) : (
+            ) : activeTool === 'sticker' ? (
+              <StickerPanel onRequestPipUpload={onRequestPipUpload} />
+            ) : activeTool === 'draw' ? (
+              <DrawPanel />
+            ) : activeTool === 'filter' ? (
               <FilterPanel />
+            ) : (
+              <LayersPanel />
             )}
           </div>
         </div>

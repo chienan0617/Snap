@@ -99,10 +99,11 @@ export function ImeTextOverlay({ isMobile }: ImeTextOverlayProps) {
       layer.styleVariant === 'solid'
         ? layer.color
         : layer.styleVariant === 'glass'
-          ? `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, ${isLightHexColor(layer.color) ? 0.24 : 0.42})`
+          ? `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, ${isLightHexColor(layer.color) ? 0.28 : 0.48})`
           : 'transparent',
+    backdropFilter: layer.styleVariant === 'glass' ? 'blur(16px)' : undefined,
     border:
-      layer.styleVariant === 'glass' ? '1px solid rgba(255, 255, 255, 0.34)' : '1px solid transparent',
+      layer.styleVariant === 'glass' ? '1px solid rgba(255, 255, 255, 0.36)' : '1px solid transparent',
     textShadow:
       layer.styleVariant === 'neon'
         ? `0 0 12px rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, 0.9), 0 0 28px rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, 0.65)`
@@ -155,7 +156,7 @@ export function ImeTextOverlay({ isMobile }: ImeTextOverlayProps) {
         <button
           type="button"
           onClick={commitAndClose}
-          className="min-h-[44px] px-5 rounded-full bg-[#F4F5F7] text-[#0B0C10] text-sm font-semibold flex items-center gap-1.5 hover:bg-white active:scale-[0.98] transition-all cursor-pointer"
+          className="min-h-[44px] px-5 rounded-full btn-primary-ivory text-sm font-semibold flex items-center gap-1.5 cursor-pointer"
         >
           <Check className="w-4 h-4" strokeWidth={2.2} aria-hidden="true" />
           <span>{COPY.text.doneEditing}</span>
@@ -164,12 +165,12 @@ export function ImeTextOverlay({ isMobile }: ImeTextOverlayProps) {
 
       {/* Center area: Mobile left vertical size slider + synchronized native IME textarea */}
       <div
-        className="relative flex-1 flex items-center justify-center px-6 sm:px-16"
+        className="relative flex-1 flex items-center justify-center px-5 sm:px-20"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Left vertical glass font-size slider (IG Story signature interaction) */}
         <div className="absolute left-3 sm:left-6 top-1/2 -translate-y-1/2 flex flex-col items-center gap-2 py-3 px-1.5 rounded-full glass-bar">
-          <span className="font-numeric text-[10px] text-[#B4B8C2]">{layer.fontSize}</span>
+          <span className="font-numeric text-[11px] text-[#D1D5DF]">{layer.fontSize}</span>
           <input
             type="range"
             aria-label={COPY.text.fontSize}
@@ -182,7 +183,7 @@ export function ImeTextOverlay({ isMobile }: ImeTextOverlayProps) {
           />
         </div>
 
-        <div className="w-full max-w-[540px] pl-8 sm:pl-0 flex flex-col items-center">
+        <div className="w-full max-w-[540px] pl-14 sm:pl-0 flex flex-col items-center">
           <textarea
             ref={textareaRef}
             value={draftText}
@@ -225,7 +226,7 @@ export function ImeTextOverlay({ isMobile }: ImeTextOverlayProps) {
         onClick={(e) => e.stopPropagation()}
       >
         {/* Fonts */}
-        <div className="flex items-center justify-start sm:justify-center gap-2 overflow-x-auto studio-scroll pb-1">
+        <div className="flex items-center justify-start sm:justify-center gap-2 overflow-x-auto scrollbar-none pb-1">
           {FONT_REGISTRY.map((font) => {
             const active = layer.fontId === font.id;
             return (
@@ -246,7 +247,7 @@ export function ImeTextOverlay({ isMobile }: ImeTextOverlayProps) {
         </div>
 
         {/* Swatches + eyedropper */}
-        <div className="flex items-center justify-start sm:justify-center gap-2 overflow-x-auto studio-scroll pb-1">
+        <div className="flex items-center justify-start sm:justify-center gap-2 overflow-x-auto scrollbar-none pb-1">
           <button
             type="button"
             aria-label={COPY.background.eyedropper}

@@ -49,7 +49,7 @@ export function TextInspectorPanel() {
       <button
         type="button"
         onClick={() => addTextLayer('輸入文字')}
-        className="w-full min-h-[44px] px-4 rounded-full bg-[#F4F5F7] text-[#0B0C10] text-xs font-semibold flex items-center justify-center gap-2 hover:bg-white active:scale-[0.98] transition-all cursor-pointer"
+        className="w-full min-h-[44px] px-4 rounded-full btn-primary-ivory text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer"
       >
         <Plus className="w-4 h-4 shrink-0" strokeWidth={2} aria-hidden="true" />
         <span>{COPY.text.addText}</span>
@@ -83,7 +83,7 @@ export function TextInspectorPanel() {
       )}
 
       {!activeLayer ? (
-        <p className="text-xs leading-relaxed text-[#878C99]">{COPY.text.emptySelection}</p>
+        <p className="text-xs leading-relaxed text-[#A6ABB8]">{COPY.text.emptySelection}</p>
       ) : (
         <div className="space-y-5">
           {/* Quick layer actions */}
