@@ -8,6 +8,8 @@ import {
   resolveWatermarkTheme,
 } from '../constants/watermarkLogo';
 import { buildSmoothPolygonPoints } from '../engine/brushRenderer';
+import { computeContainAndCoverScales } from '../engine/CanvasEngine';
+import { hexToHsv, hsvToHex, normalizeHexInput } from '../engine/colorMath';
 import { hasActiveAdjustments, interpolateRecipe } from '../engine/filterPipeline';
 import { measurePipBox } from '../engine/pipRenderer';
 import { snapNormalizedPosition, snapRotationAngle } from '../engine/snapGuides';
@@ -95,6 +97,16 @@ describe('Aspect Ratios, Snap Guides & Registries', () => {
     expect(logical.width / logical.height).toBeCloseTo(1.5, 2);
   });
 
+  it('fits initial photos flush to exact canvas width or height in Contain mode', () => {
+    // 4:3 landscape photo inside 9:16 canvas must fit exact width (1080px)
+    const landscapeInStory = computeContainAndCoverScales(1600, 1200, 1080, 1920);
+    expect(1600 * landscapeInStory.containScale).toBeCloseTo(1080, 4);
+
+    // 9:16 portrait photo inside 16:9 canvas must fit exact height (1080px)
+    const portraitInWide = computeContainAndCoverScales(900, 1600, 1920, 1080);
+    expect(1600 * portraitInWide.containScale).toBeCloseTo(1080, 4);
+  });
+
   it('snaps near-center coordinates, safe margins, and 45-degree rotation angles', () => {
     const centered = snapNormalizedPosition(0.506, 0.492, 0);
     expect(centered.x).toBe(0.5);
@@ -108,7 +120,7 @@ describe('Aspect Ratios, Snap Guides & Registries', () => {
   });
 
   it('combines filter recipes with Phase 2 manual tone adjustments', () => {
-    expect(FONT_REGISTRY.length).toBe(5);
+    expect(FONT_REGISTRY.length).toBe(16);
     expect(FILTER_REGISTRY.length).toBe(9);
     expect(hasActiveAdjustments(DEFAULT_ADJUSTMENTS)).toBe(false);
 
@@ -282,5 +294,27 @@ describe('Phase 2: Unified Layer Management, Undo/Redo & StorageAdapter', () => 
     if (copy) await adapter.deleteDraft(copy.id);
     await adapter.deleteDraft('draft_test_1');
     expect(await adapter.getDraft('draft_test_1')).toBeNull();
+  });
+
+  it('ships a valid PWA web manifest and accurate custom HSV/HEX color math', () => {
+    const manifestPath = resolve(process.cwd(), 'public/manifest.webmanifest');
+    const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as {
+      name: string;
+      short_name: string;
+      display: string;
+      icons: { src: string }[];
+    };
+    expect(manifest.short_name).toBe('CA Studio');
+    expect(manifest.display).toBe('standalone');
+    expect(manifest.icons.map((i) => i.src)).toContain('./icon-512.png');
+
+    expect(normalizeHexInput('#f0a')).toBe('#FF00AA');
+    expect(normalizeHexInput('1a2b3c')).toBe('#1A2B3C');
+    expect(normalizeHexInput('#12')).toBeNull();
+
+    for (const hex of ['#FFFFFF', '#000000', '#FF0000', '#00FF00', '#0000FF', '#D9B88F']) {
+      const hsv = hexToHsv(hex);
+      expect(hsvToHex(hsv.h, hsv.s, hsv.v)).toBe(hex);
+    }
   });
 });

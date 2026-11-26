@@ -72,11 +72,11 @@ export function DraftsModal({ onSaveCurrentNow }: DraftsModalProps) {
       role="dialog"
       aria-modal="true"
       aria-labelledby="drafts-modal-title"
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-6 bg-[#050609]/76 backdrop-blur-md"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-6 bg-[#050609]/72 backdrop-blur-md animate-backdrop-in"
       onClick={() => setDraftsModalOpen(false)}
     >
       <div
-        className="w-full sm:max-w-2xl max-h-[88dvh] flex flex-col rounded-t-3xl sm:rounded-3xl glass-panel safe-bottom overflow-hidden"
+        className="w-full sm:max-w-2xl max-h-[88dvh] flex flex-col rounded-t-3xl sm:rounded-3xl glass-panel safe-bottom overflow-hidden animate-modal-in"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="px-5 py-4 sm:px-6 border-b border-white/10 flex items-start justify-between gap-4 shrink-0">

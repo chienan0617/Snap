@@ -23,6 +23,7 @@ export function CanvasViewport({
   const selectedLayer = useEditorStore((s) => s.selectedLayer);
   const editingTextId = useEditorStore((s) => s.editingTextId);
   const eyedropperTarget = useEditorStore((s) => s.eyedropperTarget);
+  const comparingOriginal = useEditorStore((s) => s.comparingOriginal);
   const viewportZoom = useEditorStore((s) => s.viewportZoom);
   const viewportPan = useEditorStore((s) => s.viewportPan);
   const snapGuides = useEditorStore((s) => s.snapGuides);
@@ -47,6 +48,9 @@ export function CanvasViewport({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasElRef = useRef<HTMLCanvasElement | null>(null);
   const engineRef = useRef<CanvasEngine | null>(null);
+  const selectedLayerRef = useRef(selectedLayer);
+  selectedLayerRef.current = selectedLayer;
+
   const [stageBounds, setStageBounds] = useState({ width: 420, height: 640 });
   const [canvasDisplaySize, setCanvasDisplaySize] = useState({ width: 320, height: 568 });
   const [dragOver, setDragOver] = useState(false);
@@ -124,18 +128,71 @@ export function CanvasViewport({
     updateTextLayer,
   ]);
 
-  // Responsive stage bounds
+  // Native 2-finger pinch-to-zoom & twist-to-rotate for Text, Stickers, PiP, and Base Photo
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+
+    let pinching = false;
+
+    const onTouchStart = (e: TouchEvent) => {
+      if (e.touches.length === 2 && engineRef.current) {
+        const t1 = e.touches[0];
+        const t2 = e.touches[1];
+        const started = engineRef.current.beginPinchGesture(
+          t1.clientX,
+          t1.clientY,
+          t2.clientX,
+          t2.clientY,
+          selectedLayerRef.current,
+        );
+        if (started) {
+          pinching = true;
+          e.preventDefault();
+        }
+      }
+    };
+
+    const onTouchMove = (e: TouchEvent) => {
+      if (!pinching || e.touches.length !== 2 || !engineRef.current) return;
+      e.preventDefault();
+      const t1 = e.touches[0];
+      const t2 = e.touches[1];
+      engineRef.current.updatePinchGesture(t1.clientX, t1.clientY, t2.clientX, t2.clientY);
+    };
+
+    const onTouchEnd = (e: TouchEvent) => {
+      if (pinching && e.touches.length < 2) {
+        pinching = false;
+        engineRef.current?.endPinchGesture();
+      }
+    };
+
+    container.addEventListener('touchstart', onTouchStart, { passive: false });
+    container.addEventListener('touchmove', onTouchMove, { passive: false });
+    container.addEventListener('touchend', onTouchEnd);
+    container.addEventListener('touchcancel', onTouchEnd);
+    return () => {
+      container.removeEventListener('touchstart', onTouchStart);
+      container.removeEventListener('touchmove', onTouchMove);
+      container.removeEventListener('touchend', onTouchEnd);
+      container.removeEventListener('touchcancel', onTouchEnd);
+    };
+  }, []);
+
+  // Responsive stage bounds — steady canvas on mobile (never jumps when tools open)
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
 
     const updateBounds = () => {
       const rect = container.getBoundingClientRect();
-      const padX = isMobile ? 24 : 64;
-      const padY = isMobile ? 120 : 64;
+      const padX = isMobile ? 16 : 64;
+      const topReserve = isMobile ? 68 : 32;
+      const bottomReserve = isMobile ? 84 : 44;
       setStageBounds({
-        width: Math.max(200, rect.width - padX),
-        height: Math.max(220, rect.height - padY),
+        width: Math.max(180, rect.width - padX),
+        height: Math.max(180, rect.height - topReserve - bottomReserve),
       });
     };
 
@@ -153,7 +210,7 @@ export function CanvasViewport({
     engineRef.current?.setInteractionModes(Boolean(eyedropperTarget), isDrawingActive);
   }, [eyedropperTarget, isDrawingActive]);
 
-  // Preload base photo + any Sticker covers + PiP images so drafts & Undo restore instantly
+  // Preload base photo + Sticker covers + PiP images
   const secondaryImageKey = [
     ...doc.stickerLayers.map((s) => s.coverImageSrc || ''),
     ...doc.pipLayers.map((p) => p.src),
@@ -220,15 +277,56 @@ export function CanvasViewport({
       editingTextId,
       stageBounds.width,
       stageBounds.height,
+      comparingOriginal,
     );
     const sz = engine.getDisplaySize();
     setCanvasDisplaySize({ width: sz.width, height: sz.height });
-  }, [doc, selectedLayer, editingTextId, stageBounds, assetsLoadedTick, fontsLoadedTick]);
+  }, [
+    doc,
+    selectedLayer,
+    editingTextId,
+    stageBounds,
+    assetsLoadedTick,
+    fontsLoadedTick,
+    comparingOriginal,
+  ]);
 
+  // Trackpad 2-finger pinch (Ctrl+Wheel) scales selected layer or zooms viewport
   const handleWheel = (e: WheelEvent<HTMLDivElement>) => {
     if (isMobile) return;
     if (e.ctrlKey || e.metaKey || e.altKey) {
       e.preventDefault();
+      const factor = e.deltaY < 0 ? 1.07 : 0.93;
+      const sel = selectedLayer;
+
+      if (sel && !e.altKey) {
+        if (sel.kind === 'text') {
+          const item = doc.textLayers.find((l) => l.id === sel.id);
+          if (item && !item.locked) {
+            updateTextLayer(sel.id, {
+              scale: Math.min(4, Math.max(0.25, Number((item.scale * factor).toFixed(3)))),
+            });
+            return;
+          }
+        } else if (sel.kind === 'sticker') {
+          const item = doc.stickerLayers.find((l) => l.id === sel.id);
+          if (item && !item.locked) {
+            updateStickerLayer(sel.id, {
+              scale: Math.min(4, Math.max(0.25, Number((item.scale * factor).toFixed(3)))),
+            });
+            return;
+          }
+        } else if (sel.kind === 'pip') {
+          const item = doc.pipLayers.find((l) => l.id === sel.id);
+          if (item && !item.locked) {
+            updatePipLayer(sel.id, {
+              scale: Math.min(4, Math.max(0.25, Number((item.scale * factor).toFixed(3)))),
+            });
+            return;
+          }
+        }
+      }
+
       const delta = e.deltaY < 0 ? 0.12 : -0.12;
       setViewportZoom(viewportZoom + delta);
     }
@@ -254,6 +352,14 @@ export function CanvasViewport({
   return (
     <div
       ref={containerRef}
+      style={
+        isMobile
+          ? {
+              paddingTop: '56px',
+              paddingBottom: '68px',
+            }
+          : undefined
+      }
       onWheel={handleWheel}
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
@@ -285,13 +391,20 @@ export function CanvasViewport({
       onMouseLeave={() => {
         panDragRef.current.active = false;
       }}
-      className="relative w-full h-full flex items-center justify-center overflow-hidden select-none"
+      className="relative w-full h-full flex items-center justify-center overflow-hidden select-none transition-[padding] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]"
     >
+      {/* Compare original active badge */}
+      {comparingOriginal && (
+        <div className="pointer-events-none absolute top-16 md:top-4 left-1/2 -translate-x-1/2 z-30 px-3.5 py-1.5 rounded-full glass-bar text-xs font-medium text-white animate-panel-in">
+          {COPY.filter.comparingBadge}
+        </div>
+      )}
+
       {/* Eyedropper mode banner */}
       {eyedropperTarget && (
         <div
           role="status"
-          className="absolute top-16 md:top-4 left-1/2 -translate-x-1/2 z-30 flex items-center gap-2 px-4 py-2 rounded-full glass-bar text-xs font-medium text-[#F4F5F7]"
+          className="absolute top-16 md:top-4 left-1/2 -translate-x-1/2 z-30 flex items-center gap-2 px-4 py-2 rounded-full glass-bar text-xs font-medium text-[#F4F5F7] animate-panel-in"
         >
           <Pipette className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} aria-hidden="true" />
           <span className="whitespace-nowrap">{COPY.background.eyedropperActive}</span>
@@ -310,7 +423,7 @@ export function CanvasViewport({
       {isDrawingActive && (
         <div
           role="status"
-          className="absolute top-16 md:top-4 left-1/2 -translate-x-1/2 z-30 flex items-center gap-2 px-3.5 py-1.5 rounded-full glass-bar text-xs font-medium text-[#F4F5F7] max-w-[90vw]"
+          className="absolute top-16 md:top-4 left-1/2 -translate-x-1/2 z-30 flex items-center gap-2 px-3.5 py-1.5 rounded-full glass-bar text-xs font-medium text-[#F4F5F7] max-w-[90vw] animate-panel-in"
         >
           <PenTool className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} aria-hidden="true" />
           <span className="truncate">{COPY.draw.banner}</span>
@@ -319,7 +432,7 @@ export function CanvasViewport({
 
       {/* Drag-over replacement indicator */}
       {dragOver && (
-        <div className="pointer-events-none absolute inset-4 z-30 rounded-3xl border border-dashed border-white/50 bg-[#0B0C10]/65 backdrop-blur-sm flex items-center justify-center">
+        <div className="pointer-events-none absolute inset-4 z-30 rounded-3xl border border-dashed border-white/50 bg-[#0B0C10]/65 backdrop-blur-sm flex items-center justify-center animate-backdrop-in">
           <span className="px-5 py-2.5 rounded-full glass-bar text-sm font-medium text-white">
             {COPY.emptyStage.dropHint}
           </span>
@@ -330,7 +443,7 @@ export function CanvasViewport({
       <div
         style={{
           transform: `translate3d(${viewportPan.x}px, ${viewportPan.y}px, 0) scale(${viewportZoom})`,
-          transition: panDragRef.current.active ? 'none' : 'transform 160ms var(--ease-obsidian)',
+          transition: panDragRef.current.active ? 'none' : 'transform 200ms var(--ease-obsidian)',
         }}
         className="relative rounded-xl overflow-hidden studio-stage-shadow"
       >
@@ -374,7 +487,7 @@ export function CanvasViewport({
               type="button"
               aria-label="縮小視角"
               onClick={() => setViewportZoom(viewportZoom - 0.15)}
-              className="w-7 h-7 rounded-full flex items-center justify-center text-[#B4B8C2] hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+              className="w-7 h-7 rounded-full flex items-center justify-center text-[#C5C9D4] hover:text-white hover:bg-white/15 transition-colors cursor-pointer"
             >
               <Minus className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />
             </button>
@@ -390,7 +503,7 @@ export function CanvasViewport({
               type="button"
               aria-label="放大視角"
               onClick={() => setViewportZoom(viewportZoom + 0.15)}
-              className="w-7 h-7 rounded-full flex items-center justify-center text-[#B4B8C2] hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+              className="w-7 h-7 rounded-full flex items-center justify-center text-[#C5C9D4] hover:text-white hover:bg-white/15 transition-colors cursor-pointer"
             >
               <Plus className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />
             </button>
@@ -399,14 +512,14 @@ export function CanvasViewport({
                 type="button"
                 aria-label={COPY.topBar.zoomReset}
                 onClick={resetViewport}
-                className="w-7 h-7 rounded-full flex items-center justify-center text-[#B4B8C2] hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+                className="w-7 h-7 rounded-full flex items-center justify-center text-[#C5C9D4] hover:text-white hover:bg-white/15 transition-colors cursor-pointer"
               >
                 <RotateCcw className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />
               </button>
             )}
           </div>
           {doc.textLayers.length > 0 && !isDrawingActive && (
-            <span className="hidden lg:inline-block px-3 py-1.5 rounded-full glass-bar text-[11px] text-[#B4B8C2]">
+            <span className="hidden lg:inline-block px-3 py-1.5 rounded-full glass-bar text-[11px] text-[#C5C9D4]">
               {COPY.text.doubleClickHint}
             </span>
           )}

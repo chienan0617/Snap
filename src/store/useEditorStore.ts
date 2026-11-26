@@ -50,7 +50,7 @@ export const DEFAULT_PHOTO_TRANSFORM: PhotoTransform = {
   offsetY: 0,
   scale: 1,
   angle: 0,
-  cornerRadius: 24,
+  cornerRadius: 0,
   fitMode: 'contain',
 };
 
@@ -93,11 +93,13 @@ export interface EditorStoreState {
   selectedTextId: string | null;
   editingTextId: string | null;
   mobileSheetOpen: boolean;
+  desktopInspectorOpen: boolean;
   exportModalOpen: boolean;
   draftsModalOpen: boolean;
   eyedropperTarget: EyedropperTarget | null;
   brushSettings: BrushSettings;
   filterSubTab: 'presets' | 'adjust';
+  comparingOriginal: boolean;
   viewportZoom: number;
   viewportPan: { x: number; y: number };
   snapGuides: SnapGuideState;
@@ -180,11 +182,13 @@ export interface EditorStoreState {
   setSelectedTextId: (id: string | null) => void;
   setEditingTextId: (id: string | null) => void;
   setMobileSheetOpen: (open: boolean) => void;
+  setDesktopInspectorOpen: (open: boolean) => void;
   setExportModalOpen: (open: boolean) => void;
   setDraftsModalOpen: (open: boolean) => void;
   setEyedropperTarget: (target: EyedropperTarget | null) => void;
   setBrushSettings: (patch: Partial<BrushSettings>) => void;
   setFilterSubTab: (tab: 'presets' | 'adjust') => void;
+  setComparingOriginal: (comparing: boolean) => void;
   setViewportZoom: (zoom: number) => void;
   setViewportPan: (pan: { x: number; y: number }) => void;
   resetViewport: () => void;
@@ -216,6 +220,7 @@ export const useEditorStore = create<EditorStoreState>()(
       selectedTextId: null,
       editingTextId: null,
       mobileSheetOpen: false,
+      desktopInspectorOpen: true,
       exportModalOpen: false,
       draftsModalOpen: false,
       eyedropperTarget: null,
@@ -225,6 +230,7 @@ export const useEditorStore = create<EditorStoreState>()(
         size: 16,
       },
       filterSubTab: 'presets',
+      comparingOriginal: false,
       viewportZoom: 1,
       viewportPan: { x: 0, y: 0 },
       snapGuides: {
@@ -273,7 +279,7 @@ export const useEditorStore = create<EditorStoreState>()(
               ratioId: nextRatio,
               photoTransform: {
                 ...DEFAULT_PHOTO_TRANSFORM,
-                cornerRadius: matchesNineSixteen || nextRatio === 'original' ? 0 : 24,
+                cornerRadius: 0,
                 fitMode: matchesNineSixteen ? 'cover' : 'contain',
               },
               background: nextBackground,
@@ -381,7 +387,7 @@ export const useEditorStore = create<EditorStoreState>()(
             photoTransform: {
               ...DEFAULT_PHOTO_TRANSFORM,
               fitMode,
-              cornerRadius: fitMode === 'cover' ? 0 : 24,
+              cornerRadius: 0,
             },
           },
         }));
@@ -945,6 +951,7 @@ export const useEditorStore = create<EditorStoreState>()(
         set({
           activeTool: tool,
           mobileSheetOpen: openSheetOnMobile,
+          desktopInspectorOpen: true,
           eyedropperTarget: null,
         });
       },
@@ -965,6 +972,12 @@ export const useEditorStore = create<EditorStoreState>()(
 
       setMobileSheetOpen: (open) => set({ mobileSheetOpen: open }),
 
+      setDesktopInspectorOpen: (open) =>
+        set((state) => ({
+          desktopInspectorOpen: open,
+          activeTool: !open && state.activeTool === 'draw' ? 'photo' : state.activeTool,
+        })),
+
       setExportModalOpen: (open) => set({ exportModalOpen: open, eyedropperTarget: null }),
 
       setDraftsModalOpen: (open) => set({ draftsModalOpen: open, eyedropperTarget: null }),
@@ -977,6 +990,8 @@ export const useEditorStore = create<EditorStoreState>()(
         })),
 
       setFilterSubTab: (tab) => set({ filterSubTab: tab }),
+
+      setComparingOriginal: (comparing) => set({ comparingOriginal: comparing }),
 
       setViewportZoom: (zoom) =>
         set({ viewportZoom: Math.min(3, Math.max(0.5, Number(zoom.toFixed(2)))) }),

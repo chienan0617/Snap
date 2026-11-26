@@ -9,25 +9,109 @@
         "rule": "design-system-font",
         "value": "lxgw wenkai tc",
         "createdAt": "2026-11-26T14:28:34.321Z",
-        "reason": "user confirmed: Phase 1 canvas typography preset fonts (grill-me Q6)"
+        "reason": "user confirmed: canvas typography preset font"
       },
       {
         "rule": "design-system-font",
         "value": "noto serif tc",
         "createdAt": "2026-11-26T14:28:34.396Z",
-        "reason": "user confirmed: Phase 1 canvas typography preset fonts (grill-me Q6)"
+        "reason": "user confirmed: canvas typography preset font"
       },
       {
         "rule": "design-system-font",
         "value": "playfair display",
         "createdAt": "2026-11-26T14:28:34.467Z",
-        "reason": "user confirmed: Phase 1 canvas typography preset fonts (grill-me Q6)"
+        "reason": "user confirmed: canvas typography preset font"
       },
       {
         "rule": "design-system-font",
         "value": "zen maru gothic",
         "createdAt": "2026-11-26T14:28:34.541Z",
-        "reason": "user confirmed: Phase 1 canvas typography preset fonts (grill-me Q6)"
+        "reason": "user confirmed: canvas typography preset font"
+      },
+      {
+        "rule": "design-system-font",
+        "value": "bebas neue",
+        "createdAt": "2026-11-27T00:20:00.000Z",
+        "reason": "user requested: 16 popular canvas typography presets"
+      },
+      {
+        "rule": "design-system-font",
+        "value": "cactus classical serif",
+        "createdAt": "2026-11-27T00:20:00.000Z",
+        "reason": "user requested: 16 popular canvas typography presets"
+      },
+      {
+        "rule": "design-system-font",
+        "value": "chocolate classical sans",
+        "createdAt": "2026-11-27T00:20:00.000Z",
+        "reason": "user requested: 16 popular canvas typography presets"
+      },
+      {
+        "rule": "design-system-font",
+        "value": "cormorant garamond",
+        "createdAt": "2026-11-27T00:20:00.000Z",
+        "reason": "user requested: 16 popular canvas typography presets"
+      },
+      {
+        "rule": "design-system-font",
+        "value": "dancing script",
+        "createdAt": "2026-11-27T00:20:00.000Z",
+        "reason": "user requested: 16 popular canvas typography presets"
+      },
+      {
+        "rule": "design-system-font",
+        "value": "dela gothic one",
+        "createdAt": "2026-11-27T00:20:00.000Z",
+        "reason": "user requested: 16 popular canvas typography presets"
+      },
+      {
+        "rule": "design-system-font",
+        "value": "dotgothic16",
+        "createdAt": "2026-11-27T00:20:00.000Z",
+        "reason": "user requested: 16 popular canvas typography presets"
+      },
+      {
+        "rule": "design-system-font",
+        "value": "kiwi maru",
+        "createdAt": "2026-11-27T00:20:00.000Z",
+        "reason": "user requested: 16 popular canvas typography presets"
+      },
+      {
+        "rule": "design-system-font",
+        "value": "klee one",
+        "createdAt": "2026-11-27T00:20:00.000Z",
+        "reason": "user requested: 16 popular canvas typography presets"
+      },
+      {
+        "rule": "design-system-font",
+        "value": "pacifico",
+        "createdAt": "2026-11-27T00:20:00.000Z",
+        "reason": "user requested: 16 popular canvas typography presets"
+      },
+      {
+        "rule": "design-system-font",
+        "value": "permanent marker",
+        "createdAt": "2026-11-27T00:20:00.000Z",
+        "reason": "user requested: 16 popular canvas typography presets"
+      },
+      {
+        "rule": "design-system-font",
+        "value": "shippori mincho",
+        "createdAt": "2026-11-27T00:20:00.000Z",
+        "reason": "user requested: 16 popular canvas typography presets"
+      },
+      {
+        "rule": "design-system-font",
+        "value": "silkscreen",
+        "createdAt": "2026-11-27T00:20:00.000Z",
+        "reason": "user requested: 16 popular canvas typography presets"
+      },
+      {
+        "rule": "design-system-font",
+        "value": "yuji syuku",
+        "createdAt": "2026-11-27T00:20:00.000Z",
+        "reason": "user requested: 16 popular canvas typography presets"
       }
     ]
   }

@@ -4,9 +4,13 @@ import { useEditorStore } from '../store/useEditorStore';
 
 interface UseKeyboardShortcutsOptions {
   onPasteImageFile: (file: File) => void;
+  onSaveNow: () => void;
 }
 
-export function useKeyboardShortcuts({ onPasteImageFile }: UseKeyboardShortcutsOptions): void {
+export function useKeyboardShortcuts({
+  onPasteImageFile,
+  onSaveNow,
+}: UseKeyboardShortcutsOptions): void {
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       // Never intercept Traditional Chinese / CJK IME composition events
@@ -45,6 +49,15 @@ export function useKeyboardShortcuts({ onPasteImageFile }: UseKeyboardShortcutsO
       if (isTypingField || state.editingTextId) return;
 
       const mod = e.metaKey || e.ctrlKey;
+
+      // Save progress: Ctrl/Cmd + S
+      if (mod && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        if (state.doc.hasCanvas) {
+          onSaveNow();
+        }
+        return;
+      }
 
       // Undo: Ctrl/Cmd + Z
       if (mod && !e.shiftKey && e.key.toLowerCase() === 'z') {
@@ -136,5 +149,5 @@ export function useKeyboardShortcuts({ onPasteImageFile }: UseKeyboardShortcutsO
       window.removeEventListener('keydown', handleKeyDown);
       window.removeEventListener('paste', handlePaste);
     };
-  }, [onPasteImageFile]);
+  }, [onPasteImageFile, onSaveNow]);
 }

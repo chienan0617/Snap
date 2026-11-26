@@ -13,6 +13,7 @@ import { COPY } from '../../constants/copy.zh-TW';
 import { FONT_REGISTRY } from '../../registries/fonts';
 import { STUDIO_CLASSIC_SWATCHES, useEditorStore } from '../../store/useEditorStore';
 import type { TextAlign, TextStyleVariant } from '../../types/editor';
+import { StudioColorTrigger } from '../ui/StudioColorPicker';
 
 const TEXT_STYLES: readonly { id: TextStyleVariant; label: string }[] = [
   { id: 'plain', label: COPY.text.styles.plain },
@@ -126,12 +127,17 @@ export function TextInspectorPanel() {
             </button>
           </div>
 
-          {/* Font family */}
+          {/* Font family (16 curated presets in compact 2-column grid) */}
           <section className="space-y-2">
-            <span className="block text-[13px] font-semibold text-[#F4F5F7]">
-              {COPY.text.fontTitle}
-            </span>
-            <div className="grid grid-cols-1 gap-1.5">
+            <div className="flex items-center justify-between">
+              <span className="block text-[13px] font-semibold text-[#F4F5F7]">
+                {COPY.text.fontTitle}
+              </span>
+              <span className="font-numeric text-[11px] text-[#A6ABB8]">
+                {FONT_REGISTRY.length} 種
+              </span>
+            </div>
+            <div className="grid grid-cols-2 gap-1.5 max-h-[220px] overflow-y-auto studio-scroll pr-1">
               {FONT_REGISTRY.map((font) => {
                 const active = activeLayer.fontId === font.id;
                 return (
@@ -140,16 +146,15 @@ export function TextInspectorPanel() {
                     type="button"
                     aria-pressed={active}
                     onClick={() => updateTextLayer(activeLayer.id, { fontId: font.id })}
-                    className={`min-h-[42px] px-3 rounded-xl flex items-center justify-between cursor-pointer glass-capsule ${
-                      active ? 'glass-capsule-active text-white' : 'text-[#B4B8C2]'
+                    className={`min-h-[40px] px-2.5 py-1.5 rounded-xl flex flex-col items-start justify-center cursor-pointer glass-capsule ${
+                      active ? 'glass-capsule-active text-white' : 'text-[#C5C9D4]'
                     }`}
                   >
-                    <span className="text-xs font-medium">{font.label}</span>
                     <span
                       style={{ fontFamily: font.fontFamily, fontWeight: font.fontWeight }}
-                      className="text-sm text-[#F4F5F7]"
+                      className="text-xs text-[#F4F5F7] truncate max-w-full leading-tight"
                     >
-                      {font.sample}
+                      {font.label}
                     </span>
                   </button>
                 );
@@ -296,7 +301,15 @@ export function TextInspectorPanel() {
               </button>
             </div>
 
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <StudioColorTrigger
+                value={activeLayer.color}
+                title="自訂文字顏色"
+                ariaLabel="自訂文字顏色"
+                sizeClass="w-8 h-8"
+                onChange={(hex) => updateTextLayer(activeLayer.id, { color: hex })}
+                onRequestEyedropper={() => setEyedropperTarget('text-color')}
+              />
               {palette.swatches.map((hex) => {
                 const selected = activeLayer.color.toUpperCase() === hex.toUpperCase();
                 return (
@@ -336,17 +349,6 @@ export function TextInspectorPanel() {
                   />
                 );
               })}
-              <label className="w-8 h-8 rounded-full border border-white/30 overflow-hidden cursor-pointer flex items-center justify-center bg-white/10">
-                <input
-                  type="color"
-                  aria-label="自訂文字顏色"
-                  value={activeLayer.color}
-                  onChange={(e) =>
-                    updateTextLayer(activeLayer.id, { color: e.target.value.toUpperCase() })
-                  }
-                  className="w-10 h-10 cursor-pointer border-0 bg-transparent"
-                />
-              </label>
             </div>
           </section>
         </div>

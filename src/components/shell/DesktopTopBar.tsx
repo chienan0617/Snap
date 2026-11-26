@@ -1,11 +1,16 @@
-import { Check, Download, FolderClock, Redo2, Undo2 } from 'lucide-react';
+import { Check, Download, FolderClock, Home, Redo2, Save, Undo2 } from 'lucide-react';
 import { useStore } from 'zustand';
 import caLogoUrl from '../../assets/ca-logo.svg';
 import { COPY } from '../../constants/copy.zh-TW';
 import { RATIO_REGISTRY } from '../../registries/ratios';
 import { useEditorStore } from '../../store/useEditorStore';
 
-export function DesktopTopBar() {
+interface DesktopTopBarProps {
+  onGoHome: () => Promise<void>;
+  onSaveNow: () => Promise<void>;
+}
+
+export function DesktopTopBar({ onGoHome, onSaveNow }: DesktopTopBarProps) {
   const hasCanvas = useEditorStore((s) => s.doc.hasCanvas);
   const ratioId = useEditorStore((s) => s.doc.ratioId);
   const draftsCount = useEditorStore((s) => s.draftsList.length);
@@ -31,11 +36,22 @@ export function DesktopTopBar() {
   };
 
   return (
-    <header className="h-14 px-4 flex items-center justify-between gap-4 border-b border-white/10 bg-[#101116]/75 backdrop-blur-xl z-20 shrink-0">
-      {/* Brand identity + subtle auto-save indicator */}
-      <div className="flex items-center gap-3 min-w-0">
+    <header className="h-14 px-4 flex items-center justify-between gap-4 border-b border-white/10 glass-chrome z-20 shrink-0">
+      {/* Left: Home icon button (when editing) + Brand identity */}
+      <div className="flex items-center gap-2.5 min-w-0">
+        {hasCanvas && (
+          <button
+            type="button"
+            onClick={() => void onGoHome()}
+            title={COPY.brand.goHome}
+            aria-label={COPY.brand.goHome}
+            className="w-9 h-9 rounded-full glass-capsule flex items-center justify-center text-[#F4F5F7] shrink-0 cursor-pointer"
+          >
+            <Home className="w-4 h-4" strokeWidth={1.8} aria-hidden="true" />
+          </button>
+        )}
         <div className="flex items-center gap-2.5 min-w-0">
-          <div className="w-8 h-8 rounded-lg overflow-hidden border border-white/20 shrink-0">
+          <div className="w-8 h-8 rounded-lg overflow-hidden border border-white/25 shadow-[0_4px_12px_rgba(0,0,0,0.45)] shrink-0">
             <img src={caLogoUrl} alt="CA Studio" className="w-full h-full object-cover" />
           </div>
           <span className="text-sm font-semibold tracking-tight text-[#F4F5F7] truncate">
@@ -44,9 +60,9 @@ export function DesktopTopBar() {
         </div>
 
         {hasCanvas && autoSaveStatus !== 'idle' && (
-          <span className="hidden lg:inline-flex items-center gap-1 text-[11px] text-[#A6ABB8]">
+          <span className="hidden lg:inline-flex items-center gap-1 text-[11px] text-[#C5C9D4]">
             {autoSaveStatus === 'saved' && (
-              <Check className="w-3 h-3 text-[#B4B8C2]" strokeWidth={2} aria-hidden="true" />
+              <Check className="w-3 h-3 text-[#F4F5F7]" strokeWidth={2} aria-hidden="true" />
             )}
             <span>
               {autoSaveStatus === 'saving' ? COPY.topBar.saving : COPY.topBar.saved}
@@ -55,11 +71,11 @@ export function DesktopTopBar() {
         )}
       </div>
 
-      {/* Center aspect ratio segmented capsules */}
+      {/* Center aspect ratio segmented frosted capsules */}
       {hasCanvas && (
         <nav
           aria-label="畫布比例快速切換"
-          className="flex items-center gap-1 p-1 rounded-full bg-white/[0.04] border border-white/10"
+          className="flex items-center gap-1 p-1 rounded-full glass-bar"
         >
           {RATIO_REGISTRY.map((ratio) => {
             const active = ratioId === ratio.id;
@@ -71,8 +87,8 @@ export function DesktopTopBar() {
                 onClick={() => setRatio(ratio.id)}
                 className={`h-7 px-3 rounded-full font-numeric text-xs font-medium transition-all cursor-pointer ${
                   active
-                    ? 'bg-white/16 text-white border border-white/25'
-                    : 'text-[#B4B8C2] hover:text-white border border-transparent'
+                    ? 'bg-white/24 text-white border border-white/35 shadow-[inset_0_1px_0_rgba(255,255,255,0.35)]'
+                    : 'text-[#C5C9D4] hover:text-white border border-transparent'
                 }`}
               >
                 {ratio.shortLabel}
@@ -82,9 +98,9 @@ export function DesktopTopBar() {
         </nav>
       )}
 
-      {/* Right actions: Undo/Redo, Live Local Drafts Library, Export */}
+      {/* Right actions: Undo/Redo, Save, Drafts, Export */}
       <div className="flex items-center gap-2">
-        <div className="flex items-center gap-1">
+        <div className="flex items-center gap-1.5">
           <button
             type="button"
             disabled={pastCount === 0}
@@ -109,13 +125,24 @@ export function DesktopTopBar() {
 
         <button
           type="button"
+          disabled={!hasCanvas}
+          onClick={() => void onSaveNow()}
+          title={`${COPY.topBar.save} (Ctrl+S)`}
+          className="h-9 px-3.5 rounded-full glass-capsule flex items-center gap-1.5 text-xs font-medium text-[#F4F5F7] disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer"
+        >
+          <Save className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />
+          <span>{COPY.topBar.save}</span>
+        </button>
+
+        <button
+          type="button"
           onClick={() => setDraftsModalOpen(true)}
-          className="h-9 px-3 rounded-full glass-capsule flex items-center gap-1.5 text-xs font-medium text-[#F4F5F7] cursor-pointer"
+          className="h-9 px-3.5 rounded-full glass-capsule flex items-center gap-1.5 text-xs font-medium text-[#F4F5F7] cursor-pointer"
         >
           <FolderClock className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />
           <span>{COPY.topBar.drafts}</span>
           {draftsCount > 0 && (
-            <span className="px-1.5 py-0.5 rounded-full bg-white/12 text-[11px] font-numeric text-[#F4F5F7]">
+            <span className="px-1.5 py-0.5 rounded-full bg-white/16 text-[11px] font-numeric text-white">
               {draftsCount}
             </span>
           )}

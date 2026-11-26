@@ -4,6 +4,7 @@ import { loadPhotoFile } from '../../engine/imageLoader';
 import { useAutoSaveDrafts } from '../../hooks/useAutoSaveDrafts';
 import { useIsMobile } from '../../hooks/useIsMobile';
 import { useKeyboardShortcuts } from '../../hooks/useKeyboardShortcuts';
+import { idbStorageAdapter } from '../../storage/idbStorageAdapter';
 import { useEditorStore } from '../../store/useEditorStore';
 import { CanvasViewport } from '../canvas/CanvasViewport';
 import { EmptyUploadStage } from '../canvas/EmptyUploadStage';
@@ -26,6 +27,7 @@ export function StudioShell() {
   const importPhoto = useEditorStore((s) => s.importPhoto);
   const addPipLayer = useEditorStore((s) => s.addPipLayer);
   const startBlankCanvas = useEditorStore((s) => s.startBlankCanvas);
+  const createNewEmptyStudio = useEditorStore((s) => s.createNewEmptyStudio);
   const showToast = useEditorStore((s) => s.showToast);
   const clearToast = useEditorStore((s) => s.clearToast);
 
@@ -37,7 +39,16 @@ export function StudioShell() {
     return thumbnailCaptureRef.current ? thumbnailCaptureRef.current() : null;
   }, []);
 
-  const { saveCurrentNow } = useAutoSaveDrafts({ captureThumbnail });
+  const { saveCurrentNow, saveCurrentSilent } = useAutoSaveDrafts({ captureThumbnail });
+
+  const handleGoHome = useCallback(async () => {
+    const state = useEditorStore.getState();
+    if (!state.doc.hasCanvas) return;
+    await saveCurrentSilent();
+    await idbStorageAdapter.setActiveDraftId(null);
+    createNewEmptyStudio();
+    showToast(COPY.toasts.returnedHome);
+  }, [createNewEmptyStudio, saveCurrentSilent, showToast]);
 
   const handlePhotoFile = useCallback(
     async (file: File) => {
@@ -76,7 +87,12 @@ export function StudioShell() {
     [addPipLayer, showToast],
   );
 
-  useKeyboardShortcuts({ onPasteImageFile: handlePhotoFile });
+  useKeyboardShortcuts({
+    onPasteImageFile: handlePhotoFile,
+    onSaveNow: () => {
+      void saveCurrentNow();
+    },
+  });
 
   useEffect(() => {
     if (!toast) return;
@@ -128,10 +144,7 @@ export function StudioShell() {
 
       {/* Signature Visual Move: Photo-reactive subtle ambient darkroom glow */}
       {hasCanvas && hasPhoto && (
-        <div
-          aria-hidden="true"
-          className="pointer-events-none fixed inset-0 overflow-hidden z-0"
-        >
+        <div aria-hidden="true" className="pointer-events-none fixed inset-0 overflow-hidden z-0">
           <div
             style={{
               background: `radial-gradient(circle at 30% 24%, ${palette.ambientPrimary} 0%, transparent 56%)`,
@@ -152,7 +165,7 @@ export function StudioShell() {
       {/* Desktop workbench layout (>= 768px) */}
       {!isMobile ? (
         <div className="relative z-10 flex flex-col h-full w-full">
-          <DesktopTopBar />
+          <DesktopTopBar onGoHome={handleGoHome} onSaveNow={saveCurrentNow} />
           <div className="flex-1 min-h-0 flex">
             <DesktopToolRail />
             <main className="flex-1 min-w-0 h-full relative">
@@ -203,26 +216,29 @@ export function StudioShell() {
           <MobileChrome
             onRequestUpload={triggerFilePicker}
             onRequestPipUpload={triggerPipPicker}
+            onGoHome={handleGoHome}
+            onSaveNow={saveCurrentNow}
           />
           <MobileTrashZone />
         </div>
       )}
 
-      {/* Synchronized Traditional Chinese IME Text Overlay */}
+      {/* Unified Traditional Chinese IME Text Editor Overlay */}
       <ImeTextOverlay isMobile={isMobile} />
 
       {/* Export Modal with live watermarked preview */}
       <ExportModal />
 
-      {/* Local IndexedDB Drafts Library Modal */}
+      {/* Drafts Library Modal */}
       <DraftsModal onSaveCurrentNow={saveCurrentNow} />
 
-      {/* Subtle glass status toast */}
+      {/* Animated frosted glass status toast */}
       {toast && (
         <div
+          key={toast.id}
           role="status"
           aria-live="polite"
-          className="pointer-events-none fixed top-16 md:top-16 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full glass-bar text-xs font-medium text-[#F4F5F7] whitespace-nowrap"
+          className="pointer-events-none fixed top-16 md:top-16 left-1/2 z-50 px-4 py-2 rounded-full glass-bar text-xs font-medium text-[#F4F5F7] whitespace-nowrap animate-toast-in"
         >
           {toast.message}
         </div>

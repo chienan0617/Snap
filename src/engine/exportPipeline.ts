@@ -21,8 +21,9 @@ export interface RenderedExportResult {
   canvas: HTMLCanvasElement;
   width: number;
   height: number;
-  watermarkTheme: WatermarkTheme;
-  averageCornerLuminance: number;
+  includeWatermark: boolean;
+  watermarkTheme: WatermarkTheme | null;
+  averageCornerLuminance: number | null;
 }
 
 const watermarkImageCache = new Map<string, HTMLImageElement>();
@@ -87,14 +88,15 @@ async function resolveOptionalImage(src: string | null): Promise<HTMLImageElemen
 }
 
 /**
- * Dedicated offscreen Export & Watermark Pipeline.
+ * Dedicated offscreen Export Pipeline.
  * Composites background, filtered/adjusted base photo, unified z-order foreground layers
- * (text, stickers, PiP), isolated brush ink layer, and finally the mandatory CA vector watermark.
+ * (text, stickers, PiP), isolated brush ink layer, and optional luminance-adaptive CA watermark.
  */
 export async function renderExportCanvas(
   doc: CanvasDocumentState,
   sourceImage: HTMLImageElement | null,
-  scale: ExportScale,
+  scale: ExportScale = 1,
+  includeWatermark = false,
 ): Promise<RenderedExportResult> {
   const fontsNeeded = [
     ...doc.textLayers.map((layer) => layer.fontId),
@@ -215,31 +217,37 @@ export async function renderExportCanvas(
     ctx.drawImage(inkCanvas, 0, 0, width, height);
   }
 
-  // 5. Mandatory Luminance-Adaptive Bottom-Right CA Vector Watermark
-  const wmRect = computeWatermarkLayout(width, height);
-  const avgLum = sampleRegionAverageLuminance(
-    ctx,
-    wmRect.x,
-    wmRect.y,
-    wmRect.width,
-    wmRect.height,
-  );
-  const wmTheme = resolveWatermarkTheme(avgLum);
-  const wmImg = await loadSvgImage(buildWatermarkSvgDataUrl(wmTheme.fill));
+  // 5. Optional Luminance-Adaptive Bottom-Right CA Vector Watermark
+  let wmTheme: WatermarkTheme | null = null;
+  let avgLum: number | null = null;
 
-  ctx.save();
-  ctx.globalAlpha = wmTheme.opacity;
-  ctx.shadowColor = wmTheme.shadowColor;
-  ctx.shadowBlur = Math.max(2, Math.round(wmRect.height * 0.14));
-  ctx.shadowOffsetX = 0;
-  ctx.shadowOffsetY = Math.max(1, Math.round(wmRect.height * 0.04));
-  ctx.drawImage(wmImg, wmRect.x, wmRect.y, wmRect.width, wmRect.height);
-  ctx.restore();
+  if (includeWatermark) {
+    const wmRect = computeWatermarkLayout(width, height);
+    avgLum = sampleRegionAverageLuminance(
+      ctx,
+      wmRect.x,
+      wmRect.y,
+      wmRect.width,
+      wmRect.height,
+    );
+    wmTheme = resolveWatermarkTheme(avgLum);
+    const wmImg = await loadSvgImage(buildWatermarkSvgDataUrl(wmTheme.fill));
+
+    ctx.save();
+    ctx.globalAlpha = wmTheme.opacity;
+    ctx.shadowColor = wmTheme.shadowColor;
+    ctx.shadowBlur = Math.max(2, Math.round(wmRect.height * 0.14));
+    ctx.shadowOffsetX = 0;
+    ctx.shadowOffsetY = Math.max(1, Math.round(wmRect.height * 0.04));
+    ctx.drawImage(wmImg, wmRect.x, wmRect.y, wmRect.width, wmRect.height);
+    ctx.restore();
+  }
 
   return {
     canvas,
     width,
     height,
+    includeWatermark,
     watermarkTheme: wmTheme,
     averageCornerLuminance: avgLum,
   };

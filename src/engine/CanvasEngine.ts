@@ -55,10 +55,8 @@ export function computeContainAndCoverScales(
   canvasH: number,
 ): { containScale: number; coverScale: number } {
   if (photoW <= 0 || photoH <= 0) return { containScale: 1, coverScale: 1 };
-  const containMargin = 0.92;
-  const sameAspect = Math.abs(photoW / photoH - canvasW / canvasH) < 0.03;
-  const containScale =
-    Math.min(canvasW / photoW, canvasH / photoH) * (sameAspect ? 1 : containMargin);
+  // True edge-to-edge Contain fit along either width or height (zero inset gap)
+  const containScale = Math.min(canvasW / photoW, canvasH / photoH);
   const coverScale = Math.max(canvasW / photoW, canvasH / photoH);
   return { containScale, coverScale };
 }
@@ -89,6 +87,18 @@ export class CanvasEngine {
   private isMobileViewport = false;
   private lastTappedTextId: string | null = null;
   private lastTapTime = 0;
+  private pinchSession: {
+    targetKind: 'photo' | 'text' | 'sticker' | 'pip';
+    targetId: string | null;
+    startLeft: number;
+    startTop: number;
+    startScale: number;
+    startAngle: number;
+    startDist: number;
+    startGestureAngle: number;
+    startMidX: number;
+    startMidY: number;
+  } | null = null;
 
   constructor(canvasEl: HTMLCanvasElement, callbacks: CanvasEngineCallbacks) {
     this.canvasEl = canvasEl;
@@ -170,6 +180,7 @@ export class CanvasEngine {
     editingTextId: string | null,
     availWidth: number,
     availHeight: number,
+    comparingOriginal = false,
   ): void {
     this.isSyncing = true;
     try {
@@ -218,17 +229,19 @@ export class CanvasEngine {
         this.canvas.add(this.bgImageObj);
       }
 
-      // 2. Main Photo layer (with filter + Phase 2 tone adjustments)
+      // 2. Main Photo layer (with filter + Phase 2 tone adjustments, or raw photo when comparing)
       if (this.sourceImage && doc.photoSrc) {
-        const filterKey = `${doc.photoSrc}|${doc.filter.filterId}|${doc.filter.intensity}|${JSON.stringify(doc.adjustments)}`;
+        const filterKey = comparingOriginal
+          ? `${doc.photoSrc}|RAW_COMPARE`
+          : `${doc.photoSrc}|${doc.filter.filterId}|${doc.filter.intensity}|${JSON.stringify(doc.adjustments)}`;
         if (filterKey !== this.lastPhotoKey || !this.photoObj) {
           this.lastPhotoKey = filterKey;
           const filteredCanvas = renderFilteredImageCanvas(
             this.sourceImage,
-            doc.filter.filterId,
-            doc.filter.intensity,
+            comparingOriginal ? 'original' : doc.filter.filterId,
+            comparingOriginal ? 0 : doc.filter.intensity,
             1440,
-            doc.adjustments,
+            comparingOriginal ? undefined : doc.adjustments,
           );
 
           if (this.photoObj) this.canvas.remove(this.photoObj);
@@ -443,6 +456,187 @@ export class CanvasEngine {
     if (!ctx) return null;
     const data = ctx.getImageData(pixelX, pixelY, 1, 1).data;
     return rgbToHex(data[0], data[1], data[2]);
+  }
+
+  public beginPinchGesture(
+    x1: number,
+    y1: number,
+    x2: number,
+    y2: number,
+    selectedLayer: LayerRef | null,
+  ): boolean {
+    if (this.eyedropperEnabled || this.drawingModeEnabled) return false;
+
+    const dist = Math.max(10, Math.hypot(x2 - x1, y2 - y1));
+    const gestureAngle = (Math.atan2(y2 - y1, x2 - x1) * 180) / Math.PI;
+    const midX = (x1 + x2) / 2;
+    const midY = (y1 + y2) / 2;
+
+    // Prefer active unlocked foreground object (text / sticker / PiP); fallback to main photo
+    let targetObj: StyledTextObject | StyledStickerObject | StyledPipObject | FabricImage | null =
+      null;
+    let targetKind: 'photo' | 'text' | 'sticker' | 'pip' = 'photo';
+    let targetId: string | null = null;
+
+    if (selectedLayer) {
+      const candidate =
+        selectedLayer.kind === 'text'
+          ? this.textObjects.get(selectedLayer.id)
+          : selectedLayer.kind === 'sticker'
+            ? this.stickerObjects.get(selectedLayer.id)
+            : this.pipObjects.get(selectedLayer.id);
+      if (candidate && candidate.visible && candidate.selectable) {
+        targetObj = candidate;
+        targetKind = selectedLayer.kind;
+        targetId = selectedLayer.id;
+      }
+    }
+
+    if (!targetObj && this.photoObj) {
+      targetObj = this.photoObj;
+      targetKind = 'photo';
+      targetId = null;
+    }
+
+    if (!targetObj) return false;
+
+    this.pinchSession = {
+      targetKind,
+      targetId,
+      startLeft: targetObj.left ?? this.logicalWidth / 2,
+      startTop: targetObj.top ?? this.logicalHeight / 2,
+      startScale: targetObj.scaleX ?? 1,
+      startAngle: targetObj.angle ?? 0,
+      startDist: dist,
+      startGestureAngle: gestureAngle,
+      startMidX: midX,
+      startMidY: midY,
+    };
+    return true;
+  }
+
+  public updatePinchGesture(x1: number, y1: number, x2: number, y2: number): void {
+    const s = this.pinchSession;
+    if (!s) return;
+
+    const targetObj =
+      s.targetKind === 'photo'
+        ? this.photoObj
+        : s.targetKind === 'text' && s.targetId
+          ? this.textObjects.get(s.targetId)
+          : s.targetKind === 'sticker' && s.targetId
+            ? this.stickerObjects.get(s.targetId)
+            : s.targetId
+              ? this.pipObjects.get(s.targetId)
+              : null;
+
+    if (!targetObj) return;
+
+    const dist = Math.max(10, Math.hypot(x2 - x1, y2 - y1));
+    const gestureAngle = (Math.atan2(y2 - y1, x2 - x1) * 180) / Math.PI;
+    const midX = (x1 + x2) / 2;
+    const midY = (y1 + y2) / 2;
+
+    const scaleRatio = dist / s.startDist;
+    const nextScale = Math.max(0.15, Math.min(8, s.startScale * scaleRatio));
+
+    const rawAngle = s.startAngle + (gestureAngle - s.startGestureAngle);
+    const { angle: snappedAngle, snapped } = snapRotationAngle(rawAngle);
+
+    const invZoom = 1 / Math.max(0.05, this.displayScale);
+    const rawLeft = s.startLeft + (midX - s.startMidX) * invZoom;
+    const rawTop = s.startTop + (midY - s.startMidY) * invZoom;
+    const snappedPos = snapNormalizedPosition(
+      rawLeft / this.logicalWidth,
+      rawTop / this.logicalHeight,
+      snappedAngle,
+    );
+
+    targetObj.set({
+      left: snappedPos.x * this.logicalWidth,
+      top: snappedPos.y * this.logicalHeight,
+      scaleX: nextScale,
+      scaleY: nextScale,
+      angle: snappedAngle,
+    });
+    targetObj.setCoords();
+    this.canvas.requestRenderAll();
+
+    this.callbacks.onSnapGuidesChange({
+      ...snappedPos.guides,
+      snappedAngle: snapped,
+    });
+  }
+
+  public endPinchGesture(): void {
+    const s = this.pinchSession;
+    if (!s) return;
+    this.pinchSession = null;
+    this.callbacks.onSnapGuidesChange(EMPTY_GUIDES);
+
+    const targetObj =
+      s.targetKind === 'photo'
+        ? this.photoObj
+        : s.targetKind === 'text' && s.targetId
+          ? this.textObjects.get(s.targetId)
+          : s.targetKind === 'sticker' && s.targetId
+            ? this.stickerObjects.get(s.targetId)
+            : s.targetId
+              ? this.pipObjects.get(s.targetId)
+              : null;
+
+    if (!targetObj) return;
+
+    if (s.targetKind === 'photo' && this.photoObj) {
+      const imgW = this.photoObj.width || 1;
+      const imgH = this.photoObj.height || 1;
+      const { containScale } = computeContainAndCoverScales(
+        imgW,
+        imgH,
+        this.logicalWidth,
+        this.logicalHeight,
+      );
+      const offsetX =
+        ((this.photoObj.left ?? this.logicalWidth / 2) - this.logicalWidth / 2) /
+        this.logicalWidth;
+      const offsetY =
+        ((this.photoObj.top ?? this.logicalHeight / 2) - this.logicalHeight / 2) /
+        this.logicalHeight;
+      const scale = Math.max(
+        0.3,
+        Math.min(5, (this.photoObj.scaleX ?? containScale) / Math.max(0.01, containScale)),
+      );
+      const angle = Math.round(this.photoObj.angle ?? 0);
+      this.callbacks.onCommitPhotoTransform({
+        offsetX,
+        offsetY,
+        scale,
+        angle,
+        fitMode: 'custom',
+      });
+      return;
+    }
+
+    if (s.targetId) {
+      const x = Math.min(
+        0.96,
+        Math.max(0.04, (targetObj.left ?? this.logicalWidth / 2) / this.logicalWidth),
+      );
+      const y = Math.min(
+        0.96,
+        Math.max(0.04, (targetObj.top ?? this.logicalHeight / 2) / this.logicalHeight),
+      );
+      const scale = Math.max(0.25, Math.min(4, targetObj.scaleX ?? 1));
+      const angle = Math.round(targetObj.angle ?? 0);
+
+      if (s.targetKind === 'text') {
+        this.callbacks.onCommitTextTransform(s.targetId, { x, y, scale, angle });
+      } else if (s.targetKind === 'sticker') {
+        this.callbacks.onCommitStickerTransform(s.targetId, { x, y, scale, angle });
+      } else if (s.targetKind === 'pip') {
+        this.callbacks.onCommitPipTransform(s.targetId, { x, y, scale, angle });
+      }
+    }
   }
 
   public dispose(): void {

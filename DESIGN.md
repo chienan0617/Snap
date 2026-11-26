@@ -8,7 +8,7 @@ colors:
   surface-panel: "rgba(16, 17, 21, 0.78)"
   surface-active: "rgba(255, 255, 255, 0.14)"
   ink-primary: "#F4F5F7"
-  ink-secondary: "#B4B8C2"
+  ink-secondary: "#C5C9D4"
   ink-muted: "#A6ABB8"
   accent-solid: "#F4F5F7"
   accent-on-solid: "#0B0C10"

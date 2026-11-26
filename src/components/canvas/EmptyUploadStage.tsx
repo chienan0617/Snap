@@ -44,7 +44,7 @@ export function EmptyUploadStage({
       className="relative w-full h-full flex items-center justify-center p-5 sm:p-8"
     >
       <div
-        className={`w-full max-w-[440px] rounded-3xl glass-panel px-6 py-9 sm:px-9 sm:py-11 flex flex-col items-center text-center transition-all duration-200 ${
+        className={`w-full max-w-[440px] rounded-3xl glass-panel px-6 py-9 sm:px-9 sm:py-11 flex flex-col items-center text-center transition-all duration-200 animate-modal-in ${
           dragOver ? 'border-white/50 scale-[1.01] bg-white/[0.08]' : ''
         }`}
       >

@@ -2,6 +2,7 @@ import { Pipette } from 'lucide-react';
 import { COPY } from '../../constants/copy.zh-TW';
 import { STUDIO_CLASSIC_SWATCHES, useEditorStore } from '../../store/useEditorStore';
 import type { BackgroundMode } from '../../types/editor';
+import { StudioColorTrigger } from '../ui/StudioColorPicker';
 
 const BG_MODES: readonly { id: BackgroundMode; label: string }[] = [
   { id: 'smart-gradient', label: COPY.background.smartGradient },
@@ -91,23 +92,19 @@ export function BackgroundPanel() {
                 {COPY.background.gradientStart}
               </span>
               <div className="flex items-center gap-1.5">
-                <label className="flex-1 min-h-[40px] px-2.5 rounded-xl glass-capsule flex items-center gap-2 cursor-pointer">
-                  <input
-                    type="color"
-                    aria-label={COPY.background.gradientStart}
-                    value={background.gradientStart}
-                    onChange={(e) =>
-                      setBackground({
-                        mode: 'custom-gradient',
-                        gradientStart: e.target.value.toUpperCase(),
-                      })
-                    }
-                    className="w-5 h-5 rounded-full bg-transparent border-0 cursor-pointer"
-                  />
-                  <span className="font-numeric text-[11px] text-[#F4F5F7]">
-                    {background.gradientStart}
-                  </span>
-                </label>
+                <StudioColorTrigger
+                  variant="pill"
+                  value={background.gradientStart}
+                  title={COPY.background.gradientStart}
+                  ariaLabel={COPY.background.gradientStart}
+                  onChange={(hex) =>
+                    setBackground({
+                      mode: 'custom-gradient',
+                      gradientStart: hex,
+                    })
+                  }
+                  onRequestEyedropper={() => toggleEyedropper('gradient-start')}
+                />
                 <button
                   type="button"
                   aria-label={`${COPY.background.eyedropper}（${COPY.background.gradientStart}）`}
@@ -129,23 +126,19 @@ export function BackgroundPanel() {
                 {COPY.background.gradientEnd}
               </span>
               <div className="flex items-center gap-1.5">
-                <label className="flex-1 min-h-[40px] px-2.5 rounded-xl glass-capsule flex items-center gap-2 cursor-pointer">
-                  <input
-                    type="color"
-                    aria-label={COPY.background.gradientEnd}
-                    value={background.gradientEnd}
-                    onChange={(e) =>
-                      setBackground({
-                        mode: 'custom-gradient',
-                        gradientEnd: e.target.value.toUpperCase(),
-                      })
-                    }
-                    className="w-5 h-5 rounded-full bg-transparent border-0 cursor-pointer"
-                  />
-                  <span className="font-numeric text-[11px] text-[#F4F5F7]">
-                    {background.gradientEnd}
-                  </span>
-                </label>
+                <StudioColorTrigger
+                  variant="pill"
+                  value={background.gradientEnd}
+                  title={COPY.background.gradientEnd}
+                  ariaLabel={COPY.background.gradientEnd}
+                  onChange={(hex) =>
+                    setBackground({
+                      mode: 'custom-gradient',
+                      gradientEnd: hex,
+                    })
+                  }
+                  onRequestEyedropper={() => toggleEyedropper('gradient-end')}
+                />
                 <button
                   type="button"
                   aria-label={`${COPY.background.eyedropper}（${COPY.background.gradientEnd}）`}
@@ -187,16 +180,14 @@ export function BackgroundPanel() {
       {background.mode === 'solid' && (
         <section className="space-y-2">
           <div className="flex items-center gap-2">
-            <label className="flex-1 min-h-[44px] px-3 rounded-xl glass-capsule flex items-center gap-2.5 cursor-pointer">
-              <input
-                type="color"
-                aria-label={COPY.background.solid}
-                value={background.solidColor}
-                onChange={(e) => setBackground({ solidColor: e.target.value.toUpperCase() })}
-                className="w-6 h-6 rounded-full bg-transparent border-0 cursor-pointer"
-              />
-              <span className="font-numeric text-xs text-[#F4F5F7]">{background.solidColor}</span>
-            </label>
+            <StudioColorTrigger
+              variant="pill"
+              value={background.solidColor}
+              title={`背景${COPY.background.solid}`}
+              ariaLabel={COPY.background.solid}
+              onChange={(hex) => setBackground({ solidColor: hex })}
+              onRequestEyedropper={() => toggleEyedropper('background-solid')}
+            />
             <button
               type="button"
               aria-label={COPY.background.eyedropper}

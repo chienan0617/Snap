@@ -109,5 +109,6 @@ export function useAutoSaveDrafts({ captureThumbnail }: UseAutoSaveDraftsOptions
 
   return {
     saveCurrentNow: () => persistCurrent(true),
+    saveCurrentSilent: () => persistCurrent(false),
   };
 }

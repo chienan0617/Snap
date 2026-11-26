@@ -2,15 +2,15 @@
 
 :root {
   --studio-ground: #0B0C10;
-  --studio-elevated: #13151B;
-  --studio-glass: rgba(24, 24, 28, 0.56);
-  --studio-panel: rgba(16, 17, 21, 0.78);
-  --studio-active: rgba(255, 255, 255, 0.14);
+  --studio-elevated: #12141A;
+  --studio-glass: rgba(28, 30, 38, 0.58);
+  --studio-panel: rgba(16, 18, 24, 0.88);
+  --studio-active: rgba(255, 255, 255, 0.15);
   --studio-ink: #F4F5F7;
-  --studio-ink-secondary: #B4B8C2;
+  --studio-ink-secondary: #C5C9D4;
   --studio-ink-muted: #A6ABB8;
-  --studio-border: rgba(255, 255, 255, 0.12);
-  --studio-specular: rgba(255, 255, 255, 0.22);
+  --studio-border: rgba(255, 255, 255, 0.1);
+  --studio-specular: rgba(255, 255, 255, 0.2);
   --ease-obsidian: cubic-bezier(0.22, 1, 0.36, 1);
   color-scheme: dark;
 }
@@ -41,26 +41,6 @@
     caret-color: #F4F5F7;
   }
 
-  input[type="color"] {
-    padding: 0;
-    border: none;
-    background: transparent;
-  }
-
-  input[type="color"]::-webkit-color-swatch-wrapper {
-    padding: 0;
-  }
-
-  input[type="color"]::-webkit-color-swatch {
-    border: none;
-    border-radius: 9999px;
-  }
-
-  input[type="color"]::-moz-color-swatch {
-    border: none;
-    border-radius: 9999px;
-  }
-
   :focus-visible {
     outline: 2px solid #F4F5F7;
     outline-offset: 2px;
@@ -75,6 +55,7 @@
 .btn-primary-ivory {
   background-color: #F4F5F7;
   color: #0B0C10;
+  box-shadow: 0 4px 14px -4px rgba(0, 0, 0, 0.55);
   transition:
     background-color 160ms var(--ease-obsidian),
     transform 160ms var(--ease-obsidian),
@@ -91,58 +72,162 @@
 }
 
 .btn-primary-ivory:active:not(:disabled) {
-  transform: scale(0.98);
+  transform: scale(0.97);
 }
 
+/* Floating frosted controls over canvas (mobile circular buttons, ratio pill, zoom pill, toasts) */
 .glass-bar {
-  background: var(--studio-glass);
-  backdrop-filter: blur(20px) saturate(160%);
-  -webkit-backdrop-filter: blur(20px) saturate(160%);
-  border: 1px solid var(--studio-border);
-  box-shadow:
-    0 8px 28px -8px rgba(0, 0, 0, 0.55),
-    inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  background: rgba(28, 30, 38, 0.56);
+  backdrop-filter: blur(16px) saturate(140%);
+  -webkit-backdrop-filter: blur(16px) saturate(140%);
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  box-shadow: 0 8px 24px -8px rgba(0, 0, 0, 0.55);
 }
 
+/* Clean matte darkroom containers for modals & empty stage */
 .glass-panel {
-  background: var(--studio-panel);
-  backdrop-filter: blur(28px) saturate(165%);
-  -webkit-backdrop-filter: blur(28px) saturate(165%);
-  border: 1px solid var(--studio-border);
-  box-shadow:
-    0 20px 56px -16px rgba(0, 0, 0, 0.72),
-    inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  background: rgba(16, 18, 24, 0.92);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: 0 24px 60px -16px rgba(0, 0, 0, 0.78);
 }
 
+/* Restrained, high-contrast frosted mobile bottom sheet */
+.glass-sheet {
+  background: rgba(16, 18, 24, 0.8);
+  backdrop-filter: blur(20px) saturate(135%);
+  -webkit-backdrop-filter: blur(20px) saturate(135%);
+  border-top: 1px solid rgba(255, 255, 255, 0.13);
+  box-shadow: 0 -12px 36px rgba(0, 0, 0, 0.55);
+}
+
+/* Quiet matte obsidian structural chrome (desktop top bar, left rail, right inspector) */
+.glass-chrome {
+  background: #111319;
+}
+
+/* Understated matte frosted glass ONLY on interactive buttons & control chips */
 .glass-capsule {
-  background: rgba(255, 255, 255, 0.06);
-  border: 1px solid var(--studio-border);
+  background: rgba(255, 255, 255, 0.075);
+  backdrop-filter: blur(14px) saturate(130%);
+  -webkit-backdrop-filter: blur(14px) saturate(130%);
+  border: 1px solid rgba(255, 255, 255, 0.12);
   transition:
-    background-color 180ms var(--ease-obsidian),
-    border-color 180ms var(--ease-obsidian),
-    transform 160ms var(--ease-obsidian),
-    color 160ms var(--ease-obsidian);
+    background-color 170ms var(--ease-obsidian),
+    border-color 170ms var(--ease-obsidian),
+    transform 150ms var(--ease-obsidian),
+    color 150ms var(--ease-obsidian);
 }
 
 .glass-capsule:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.12);
-  border-color: var(--studio-specular);
+  background: rgba(255, 255, 255, 0.13);
+  border-color: rgba(255, 255, 255, 0.22);
 }
 
 .glass-capsule:active:not(:disabled) {
-  transform: scale(0.98);
+  transform: scale(0.97);
 }
 
 .glass-capsule-active {
-  background: rgba(255, 255, 255, 0.16);
-  border-color: rgba(255, 255, 255, 0.34);
+  background: rgba(255, 255, 255, 0.17);
+  border-color: rgba(255, 255, 255, 0.32);
   color: #FFFFFF;
 }
 
 .studio-stage-shadow {
   box-shadow:
-    0 28px 72px -18px rgba(0, 0, 0, 0.78),
-    0 0 0 1px rgba(255, 255, 255, 0.09);
+    0 24px 64px -18px rgba(0, 0, 0, 0.75),
+    0 0 0 1px rgba(255, 255, 255, 0.08);
+}
+
+/* Smooth Obsidian Darkroom Motion Keyframes */
+@keyframes obsidianBackdropIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes obsidianModalIn {
+  from {
+    opacity: 0;
+    transform: translateY(16px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes obsidianSheetUp {
+  from {
+    opacity: 0;
+    transform: translateY(28px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes obsidianOverlayIn {
+  from {
+    opacity: 0;
+    transform: scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes obsidianToastIn {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -10px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+  }
+}
+
+@keyframes obsidianPanelIn {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-backdrop-in {
+  animation: obsidianBackdropIn 190ms var(--ease-obsidian) both;
+}
+
+.animate-modal-in {
+  animation: obsidianModalIn 250ms var(--ease-obsidian) both;
+}
+
+.animate-sheet-up {
+  animation: obsidianSheetUp 260ms var(--ease-obsidian) both;
+}
+
+.animate-overlay-in {
+  animation: obsidianOverlayIn 210ms var(--ease-obsidian) both;
+}
+
+.animate-toast-in {
+  animation: obsidianToastIn 220ms var(--ease-obsidian) both;
+}
+
+.animate-panel-in {
+  animation: obsidianPanelIn 190ms var(--ease-obsidian) both;
 }
 
 /* Custom slim dark scrollbar */
@@ -193,7 +278,7 @@
 .obsidian-slider::-webkit-slider-runnable-track {
   height: 4px;
   border-radius: 9999px;
-  background: rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.2);
 }
 
 .obsidian-slider::-webkit-slider-thumb {
@@ -216,7 +301,7 @@
 .obsidian-slider::-moz-range-track {
   height: 4px;
   border-radius: 9999px;
-  background: rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.2);
 }
 
 .obsidian-slider::-moz-range-thumb {
@@ -228,50 +313,52 @@
   box-shadow: 0 2px 10px rgba(0, 0, 0, 0.55);
 }
 
-/* Monochrome darkroom vertical font-size slider */
+/* Bare, container-less floating vertical slider over live photo */
 .vertical-glass-slider {
   writing-mode: vertical-lr;
   direction: rtl;
   -webkit-appearance: none;
   appearance: none;
-  width: 28px;
-  height: 180px;
+  width: 30px;
+  height: 184px;
   background: transparent;
   accent-color: #F4F5F7;
   cursor: pointer;
 }
 
 .vertical-glass-slider::-webkit-slider-runnable-track {
-  width: 4px;
+  width: 5px;
   border-radius: 9999px;
-  background: rgba(255, 255, 255, 0.22);
+  background: rgba(255, 255, 255, 0.36);
+  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.6);
 }
 
 .vertical-glass-slider::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
-  width: 18px;
-  height: 18px;
-  margin-left: -7px;
+  width: 20px;
+  height: 20px;
+  margin-left: -7.5px;
   border-radius: 9999px;
   background: #F4F5F7;
-  border: 2px solid #0B0C10;
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.55);
+  border: 2px solid rgba(11, 12, 16, 0.72);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.65);
 }
 
 .vertical-glass-slider::-moz-range-track {
-  width: 4px;
+  width: 5px;
   border-radius: 9999px;
-  background: rgba(255, 255, 255, 0.22);
+  background: rgba(255, 255, 255, 0.36);
+  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.6);
 }
 
 .vertical-glass-slider::-moz-range-thumb {
-  width: 18px;
-  height: 18px;
+  width: 20px;
+  height: 20px;
   border-radius: 9999px;
   background: #F4F5F7;
-  border: 2px solid #0B0C10;
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.55);
+  border: 2px solid rgba(11, 12, 16, 0.72);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.65);
 }
 
 .safe-top {
