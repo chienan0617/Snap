@@ -1,4 +1,34 @@
 {
   "buildPath": "code",
-  "telemetry": false
+  "telemetry": false,
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "design-system-font",
+        "value": "lxgw wenkai tc",
+        "createdAt": "2026-11-26T14:28:34.321Z",
+        "reason": "user confirmed: Phase 1 canvas typography preset fonts (grill-me Q6)"
+      },
+      {
+        "rule": "design-system-font",
+        "value": "noto serif tc",
+        "createdAt": "2026-11-26T14:28:34.396Z",
+        "reason": "user confirmed: Phase 1 canvas typography preset fonts (grill-me Q6)"
+      },
+      {
+        "rule": "design-system-font",
+        "value": "playfair display",
+        "createdAt": "2026-11-26T14:28:34.467Z",
+        "reason": "user confirmed: Phase 1 canvas typography preset fonts (grill-me Q6)"
+      },
+      {
+        "rule": "design-system-font",
+        "value": "zen maru gothic",
+        "createdAt": "2026-11-26T14:28:34.541Z",
+        "reason": "user confirmed: Phase 1 canvas typography preset fonts (grill-me Q6)"
+      }
+    ]
+  }
 }

@@ -1,0 +1,507 @@
+import { Canvas, FabricImage, Rect, type TOriginX, type TOriginY } from 'fabric';
+import { resolveLogicalCanvasSize } from '../registries/ratios';
+import { drawCanvasBackground } from './backgroundRenderer';
+import { renderFilteredImageCanvas } from './filterPipeline';
+import { rgbToHex } from './paletteExtractor';
+import { snapNormalizedPosition, snapRotationAngle } from './snapGuides';
+import { StyledTextObject } from './textRenderer';
+import type {
+  CanvasDocumentState,
+  PhotoTransform,
+  SnapGuideState,
+  TextLayerState,
+} from '../types/editor';
+
+export interface CanvasEngineCallbacks {
+  onSelectText: (id: string | null) => void;
+  onEditText: (id: string) => void;
+  onCommitTextTransform: (
+    id: string,
+    patch: Pick<TextLayerState, 'x' | 'y' | 'scale' | 'angle'>,
+  ) => void;
+  onCommitPhotoTransform: (patch: Partial<PhotoTransform>) => void;
+  onSnapGuidesChange: (guides: SnapGuideState) => void;
+  onMobileTextDragState: (dragging: boolean, hoveringTrash: boolean, textId: string | null) => void;
+  onDeleteTextByTrash: (id: string) => void;
+  onPickColor: (hex: string) => void;
+}
+
+const EMPTY_GUIDES: SnapGuideState = {
+  verticalCenter: false,
+  horizontalCenter: false,
+  safeBoundsWarning: false,
+  snappedAngle: null,
+};
+
+export function computeContainAndCoverScales(
+  photoW: number,
+  photoH: number,
+  canvasW: number,
+  canvasH: number,
+): { containScale: number; coverScale: number } {
+  if (photoW <= 0 || photoH <= 0) return { containScale: 1, coverScale: 1 };
+  const containMargin = 0.92;
+  const sameAspect = Math.abs(photoW / photoH - canvasW / canvasH) < 0.03;
+  const containScale =
+    Math.min(canvasW / photoW, canvasH / photoH) * (sameAspect ? 1 : containMargin);
+  const coverScale = Math.max(canvasW / photoW, canvasH / photoH);
+  return { containScale, coverScale };
+}
+
+export class CanvasEngine {
+  private canvas: Canvas;
+  private canvasEl: HTMLCanvasElement;
+  private callbacks: CanvasEngineCallbacks;
+
+  private logicalWidth = 1080;
+  private logicalHeight = 1920;
+  private displayScale = 0.35;
+
+  private bgImageObj: FabricImage | null = null;
+  private photoObj: FabricImage | null = null;
+  private textObjects = new Map<string, StyledTextObject>();
+
+  private sourceImage: HTMLImageElement | null = null;
+  private lastPhotoKey = '';
+  private lastBgKey = '';
+  private isSyncing = false;
+  private eyedropperEnabled = false;
+  private isMobileViewport = false;
+  private lastTappedTextId: string | null = null;
+  private lastTapTime = 0;
+
+  constructor(canvasEl: HTMLCanvasElement, callbacks: CanvasEngineCallbacks) {
+    this.canvasEl = canvasEl;
+    this.callbacks = callbacks;
+    this.canvas = new Canvas(canvasEl, {
+      preserveObjectStacking: true,
+      selection: false,
+      uniformScaling: true,
+      backgroundColor: '#0B0C10',
+      enableRetinaScaling: true,
+    });
+
+    this.bindEvents();
+  }
+
+  public setMobileMode(isMobile: boolean): void {
+    this.isMobileViewport = isMobile;
+  }
+
+  public setEyedropperEnabled(enabled: boolean): void {
+    this.eyedropperEnabled = enabled;
+    this.canvas.defaultCursor = enabled ? 'crosshair' : 'default';
+    this.canvas.hoverCursor = enabled ? 'crosshair' : 'move';
+    this.canvas.skipTargetFind = enabled;
+    if (enabled) {
+      this.canvas.discardActiveObject();
+      this.canvas.requestRenderAll();
+    }
+  }
+
+  public setSourceImage(img: HTMLImageElement | null): void {
+    this.sourceImage = img;
+    this.lastPhotoKey = '';
+    this.lastBgKey = '';
+  }
+
+  public getDisplaySize(): { width: number; height: number; scale: number } {
+    return {
+      width: Math.round(this.logicalWidth * this.displayScale),
+      height: Math.round(this.logicalHeight * this.displayScale),
+      scale: this.displayScale,
+    };
+  }
+
+  public resizeToFit(availWidth: number, availHeight: number): void {
+    const safeW = Math.max(180, availWidth);
+    const safeH = Math.max(180, availHeight);
+    this.displayScale = Math.min(safeW / this.logicalWidth, safeH / this.logicalHeight);
+    const cssW = Math.max(1, Math.round(this.logicalWidth * this.displayScale));
+    const cssH = Math.max(1, Math.round(this.logicalHeight * this.displayScale));
+
+    this.canvas.setDimensions({ width: cssW, height: cssH });
+    this.canvas.setZoom(this.displayScale);
+    this.canvas.requestRenderAll();
+  }
+
+  public syncDocument(
+    doc: CanvasDocumentState,
+    selectedTextId: string | null,
+    editingTextId: string | null,
+    availWidth: number,
+    availHeight: number,
+  ): void {
+    this.isSyncing = true;
+    try {
+      const { width, height } = resolveLogicalCanvasSize(
+        doc.ratioId,
+        doc.photoWidth,
+        doc.photoHeight,
+      );
+      const sizeChanged = width !== this.logicalWidth || height !== this.logicalHeight;
+      this.logicalWidth = width;
+      this.logicalHeight = height;
+
+      this.resizeToFit(availWidth, availHeight);
+
+      // 1. Sync background canvas layer
+      const bgKey = JSON.stringify({
+        width,
+        height,
+        bg: doc.background,
+        hasPhoto: Boolean(this.sourceImage && doc.photoSrc),
+        photoSrc: doc.background.mode === 'blur' ? doc.photoSrc : null,
+      });
+
+      if (bgKey !== this.lastBgKey || sizeChanged) {
+        this.lastBgKey = bgKey;
+        const bgCanvas = document.createElement('canvas');
+        bgCanvas.width = width;
+        bgCanvas.height = height;
+        const bgCtx = bgCanvas.getContext('2d');
+        if (bgCtx) {
+          drawCanvasBackground(bgCtx, width, height, doc.background, this.sourceImage);
+        }
+
+        if (this.bgImageObj) {
+          this.canvas.remove(this.bgImageObj);
+        }
+
+        this.bgImageObj = new FabricImage(bgCanvas, {
+          left: 0,
+          top: 0,
+          originX: 'left' as TOriginX,
+          originY: 'top' as TOriginY,
+          selectable: false,
+          evented: false,
+          hoverCursor: 'default',
+          objectCaching: false,
+        });
+        this.canvas.add(this.bgImageObj);
+        this.canvas.sendObjectToBack(this.bgImageObj);
+      }
+
+      // 2. Sync main photo layer
+      if (this.sourceImage && doc.photoSrc) {
+        const filterKey = `${doc.photoSrc}|${doc.filter.filterId}|${doc.filter.intensity}`;
+        if (filterKey !== this.lastPhotoKey || !this.photoObj) {
+          this.lastPhotoKey = filterKey;
+          const filteredCanvas = renderFilteredImageCanvas(
+            this.sourceImage,
+            doc.filter.filterId,
+            doc.filter.intensity,
+            1440,
+          );
+
+          if (this.photoObj) {
+            this.canvas.remove(this.photoObj);
+          }
+
+          this.photoObj = new FabricImage(filteredCanvas, {
+            originX: 'center' as TOriginX,
+            originY: 'center' as TOriginY,
+            borderColor: 'rgba(244, 245, 247, 0.55)',
+            borderScaleFactor: 1.4,
+            cornerColor: '#FFFFFF',
+            cornerStrokeColor: '#0B0C10',
+            cornerSize: 10,
+            cornerStyle: 'circle',
+            transparentCorners: false,
+            objectCaching: false,
+          });
+          this.photoObj.setControlsVisibility({
+            mt: false,
+            mb: false,
+            ml: false,
+            mr: false,
+          });
+          this.canvas.add(this.photoObj);
+        }
+
+        if (this.photoObj) {
+          const imgW = this.photoObj.width || 1;
+          const imgH = this.photoObj.height || 1;
+          const { containScale, coverScale } = computeContainAndCoverScales(
+            imgW,
+            imgH,
+            width,
+            height,
+          );
+
+          const appliedScale =
+            doc.photoTransform.fitMode === 'cover'
+              ? coverScale * doc.photoTransform.scale
+              : containScale * doc.photoTransform.scale;
+
+          const clipRadius =
+            doc.photoTransform.cornerRadius > 0
+              ? doc.photoTransform.cornerRadius / Math.max(0.05, appliedScale)
+              : 0;
+
+          const clipPath =
+            clipRadius > 0
+              ? new Rect({
+                  width: imgW,
+                  height: imgH,
+                  rx: clipRadius,
+                  ry: clipRadius,
+                  originX: 'center' as TOriginX,
+                  originY: 'center' as TOriginY,
+                })
+              : undefined;
+
+          this.photoObj.set({
+            left: width / 2 + doc.photoTransform.offsetX * width,
+            top: height / 2 + doc.photoTransform.offsetY * height,
+            scaleX: appliedScale,
+            scaleY: appliedScale,
+            angle: doc.photoTransform.angle,
+            clipPath,
+          });
+          this.photoObj.setCoords();
+        }
+      } else if (this.photoObj) {
+        this.canvas.remove(this.photoObj);
+        this.photoObj = null;
+        this.lastPhotoKey = '';
+      }
+
+      // 3. Sync text layers
+      const activeIds = new Set(doc.textLayers.map((l) => l.id));
+      for (const [id, obj] of this.textObjects.entries()) {
+        if (!activeIds.has(id)) {
+          this.canvas.remove(obj);
+          this.textObjects.delete(id);
+        }
+      }
+
+      for (const layer of doc.textLayers) {
+        let obj = this.textObjects.get(layer.id);
+        if (!obj) {
+          obj = new StyledTextObject(layer, width, height);
+          this.textObjects.set(layer.id, obj);
+          this.canvas.add(obj);
+        } else {
+          obj.syncLayer(layer, width, height);
+        }
+        obj.visible = layer.id !== editingTextId;
+        this.canvas.bringObjectToFront(obj);
+      }
+
+      // Ensure stacking order: background -> photo -> text layers
+      if (this.bgImageObj) this.canvas.sendObjectToBack(this.bgImageObj);
+      if (this.photoObj) {
+        this.canvas.sendObjectToBack(this.photoObj);
+        if (this.bgImageObj) this.canvas.sendObjectToBack(this.bgImageObj);
+      }
+
+      // Sync active selection
+      if (selectedTextId && !editingTextId) {
+        const target = this.textObjects.get(selectedTextId);
+        if (target && this.canvas.getActiveObject() !== target) {
+          this.canvas.setActiveObject(target);
+        }
+      } else if (editingTextId) {
+        this.canvas.discardActiveObject();
+      }
+
+      this.canvas.requestRenderAll();
+    } finally {
+      this.isSyncing = false;
+    }
+  }
+
+  public getTextViewportPosition(
+    textId: string,
+  ): { left: number; top: number; scale: number; angle: number } | null {
+    const obj = this.textObjects.get(textId);
+    if (!obj) return null;
+    return {
+      left: (obj.left ?? this.logicalWidth / 2) * this.displayScale,
+      top: (obj.top ?? this.logicalHeight / 2) * this.displayScale,
+      scale: (obj.scaleX ?? 1) * this.displayScale,
+      angle: obj.angle ?? 0,
+    };
+  }
+
+  public sampleColorAtClientPoint(clientX: number, clientY: number): string | null {
+    const rect = this.canvasEl.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return null;
+
+    const normX = (clientX - rect.left) / rect.width;
+    const normY = (clientY - rect.top) / rect.height;
+    if (normX < 0 || normX > 1 || normY < 0 || normY > 1) return null;
+
+    const pixelX = Math.min(this.canvasEl.width - 1, Math.max(0, Math.floor(normX * this.canvasEl.width)));
+    const pixelY = Math.min(this.canvasEl.height - 1, Math.max(0, Math.floor(normY * this.canvasEl.height)));
+
+    const ctx = this.canvasEl.getContext('2d', { willReadFrequently: true });
+    if (!ctx) return null;
+    const data = ctx.getImageData(pixelX, pixelY, 1, 1).data;
+    return rgbToHex(data[0], data[1], data[2]);
+  }
+
+  public dispose(): void {
+    this.canvas.dispose();
+  }
+
+  private isPointerOverTrashZone(e: Event | undefined): boolean {
+    if (!e || !this.isMobileViewport) return false;
+    let clientY = 0;
+    if ('touches' in e && (e as TouchEvent).touches.length > 0) {
+      clientY = (e as TouchEvent).touches[0].clientY;
+    } else if ('changedTouches' in e && (e as TouchEvent).changedTouches.length > 0) {
+      clientY = (e as TouchEvent).changedTouches[0].clientY;
+    } else if ('clientY' in e) {
+      clientY = (e as MouseEvent).clientY;
+    }
+    return clientY > window.innerHeight - 110;
+  }
+
+  private bindEvents(): void {
+    this.canvas.on('mouse:down', (opt) => {
+      if (this.eyedropperEnabled) {
+        const evt = opt.e as MouseEvent | TouchEvent;
+        const point =
+          'touches' in evt && evt.touches.length > 0
+            ? evt.touches[0]
+            : (evt as MouseEvent);
+        const hex = this.sampleColorAtClientPoint(point.clientX, point.clientY);
+        if (hex) {
+          this.callbacks.onPickColor(hex);
+        }
+        return;
+      }
+
+      const target = opt.target;
+      if (target instanceof StyledTextObject) {
+        const now = Date.now();
+        if (this.lastTappedTextId === target.layerId && now - this.lastTapTime < 340) {
+          this.callbacks.onEditText(target.layerId);
+          this.lastTappedTextId = null;
+          return;
+        }
+        this.lastTappedTextId = target.layerId;
+        this.lastTapTime = now;
+      } else {
+        this.lastTappedTextId = null;
+      }
+    });
+
+    this.canvas.on('mouse:dblclick', (opt) => {
+      if (this.eyedropperEnabled) return;
+      if (opt.target instanceof StyledTextObject) {
+        this.callbacks.onEditText(opt.target.layerId);
+      }
+    });
+
+    this.canvas.on('selection:created', (opt) => {
+      if (this.isSyncing) return;
+      const selected = opt.selected?.[0];
+      if (selected instanceof StyledTextObject) {
+        this.callbacks.onSelectText(selected.layerId);
+      } else {
+        this.callbacks.onSelectText(null);
+      }
+    });
+
+    this.canvas.on('selection:updated', (opt) => {
+      if (this.isSyncing) return;
+      const selected = opt.selected?.[0];
+      if (selected instanceof StyledTextObject) {
+        this.callbacks.onSelectText(selected.layerId);
+      } else {
+        this.callbacks.onSelectText(null);
+      }
+    });
+
+    this.canvas.on('selection:cleared', () => {
+      if (this.isSyncing) return;
+      this.callbacks.onSelectText(null);
+    });
+
+    this.canvas.on('object:moving', (opt) => {
+      const target = opt.target;
+      if (!target) return;
+
+      const rawX = (target.left ?? this.logicalWidth / 2) / this.logicalWidth;
+      const rawY = (target.top ?? this.logicalHeight / 2) / this.logicalHeight;
+      const snapped = snapNormalizedPosition(rawX, rawY, target.angle ?? 0);
+
+      target.set({
+        left: snapped.x * this.logicalWidth,
+        top: snapped.y * this.logicalHeight,
+      });
+
+      this.callbacks.onSnapGuidesChange(snapped.guides);
+
+      if (target instanceof StyledTextObject && this.isMobileViewport) {
+        const overTrash = this.isPointerOverTrashZone(opt.e);
+        this.callbacks.onMobileTextDragState(true, overTrash, target.layerId);
+      }
+    });
+
+    this.canvas.on('object:rotating', (opt) => {
+      const target = opt.target;
+      if (!target) return;
+      const { angle, snapped } = snapRotationAngle(target.angle ?? 0);
+      if (snapped !== null) {
+        target.set({ angle });
+      }
+      this.callbacks.onSnapGuidesChange({
+        verticalCenter: false,
+        horizontalCenter: false,
+        safeBoundsWarning: false,
+        snappedAngle: snapped,
+      });
+    });
+
+    this.canvas.on('object:modified', (opt) => {
+      this.callbacks.onSnapGuidesChange(EMPTY_GUIDES);
+      const target = opt.target;
+      if (!target) return;
+
+      if (target instanceof StyledTextObject) {
+        const overTrash = this.isMobileViewport && this.isPointerOverTrashZone(opt.e);
+        this.callbacks.onMobileTextDragState(false, false, null);
+        if (overTrash) {
+          this.callbacks.onDeleteTextByTrash(target.layerId);
+          return;
+        }
+
+        const x = Math.min(0.96, Math.max(0.04, (target.left ?? this.logicalWidth / 2) / this.logicalWidth));
+        const y = Math.min(0.96, Math.max(0.04, (target.top ?? this.logicalHeight / 2) / this.logicalHeight));
+        const scale = Math.max(0.25, Math.min(4, target.scaleX ?? 1));
+        const angle = Math.round(target.angle ?? 0);
+
+        this.callbacks.onCommitTextTransform(target.layerId, { x, y, scale, angle });
+        return;
+      }
+
+      if (target === this.photoObj && this.photoObj) {
+        const imgW = this.photoObj.width || 1;
+        const imgH = this.photoObj.height || 1;
+        const { containScale } = computeContainAndCoverScales(
+          imgW,
+          imgH,
+          this.logicalWidth,
+          this.logicalHeight,
+        );
+
+        const offsetX = ((this.photoObj.left ?? this.logicalWidth / 2) - this.logicalWidth / 2) / this.logicalWidth;
+        const offsetY = ((this.photoObj.top ?? this.logicalHeight / 2) - this.logicalHeight / 2) / this.logicalHeight;
+        const scale = Math.max(0.3, Math.min(5, (this.photoObj.scaleX ?? containScale) / Math.max(0.01, containScale)));
+        const angle = Math.round(this.photoObj.angle ?? 0);
+
+        this.callbacks.onCommitPhotoTransform({
+          offsetX,
+          offsetY,
+          scale,
+          angle,
+          fitMode: 'custom',
+        });
+      }
+    });
+  }
+}

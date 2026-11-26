@@ -17,23 +17,47 @@ colors:
   danger: "#EF4444"
   guide-snap: "#F4F5F7"
 typography:
+  headline:
+    fontFamily: "\"IBM Plex Sans\", \"Noto Sans TC\", sans-serif"
+    fontSize: "1.375rem"
+    fontWeight: 600
+    lineHeight: 1.25
+    letterSpacing: "-0.015em"
   title:
-    fontFamily: "\"Plus Jakarta Sans\", \"Noto Sans TC\", sans-serif"
+    fontFamily: "\"IBM Plex Sans\", \"Noto Sans TC\", sans-serif"
     fontSize: "0.9375rem"
     fontWeight: 600
     lineHeight: 1.35
     letterSpacing: "-0.01em"
   body:
-    fontFamily: "\"Plus Jakarta Sans\", \"Noto Sans TC\", sans-serif"
+    fontFamily: "\"IBM Plex Sans\", \"Noto Sans TC\", sans-serif"
     fontSize: "0.875rem"
     fontWeight: 400
     lineHeight: 1.5
     letterSpacing: "0em"
+  sublabel:
+    fontFamily: "\"IBM Plex Sans\", \"Noto Sans TC\", sans-serif"
+    fontSize: "0.8125rem"
+    fontWeight: 600
+    lineHeight: 1.35
+    letterSpacing: "0em"
   label:
-    fontFamily: "\"Plus Jakarta Sans\", \"Noto Sans TC\", sans-serif"
+    fontFamily: "\"IBM Plex Sans\", \"Noto Sans TC\", sans-serif"
     fontSize: "0.75rem"
     fontWeight: 500
     lineHeight: 1.3
+    letterSpacing: "0.01em"
+  caption:
+    fontFamily: "\"IBM Plex Sans\", \"Noto Sans TC\", sans-serif"
+    fontSize: "0.6875rem"
+    fontWeight: 500
+    lineHeight: 1.3
+    letterSpacing: "0.01em"
+  micro:
+    fontFamily: "\"JetBrains Mono\", ui-monospace, monospace"
+    fontSize: "0.625rem"
+    fontWeight: 500
+    lineHeight: 1.2
     letterSpacing: "0.01em"
   numeric:
     fontFamily: "\"JetBrains Mono\", ui-monospace, monospace"
@@ -114,7 +138,7 @@ The palette is intentionally achromatic so the user's image and extracted swatch
 
 ## Typography
 
-**UI Sans:** `"Plus Jakarta Sans", "Noto Sans TC", sans-serif`
+**UI Sans:** `"IBM Plex Sans", "Noto Sans TC", sans-serif`
 **Measurements & Ratios:** `"JetBrains Mono", ui-monospace, monospace` (strictly with `font-variant-numeric: tabular-nums` for percentages, dimensions, zoom levels, and font sizes)
 
 **Character:** Crisp geometric Latin paired with clean Traditional Chinese strokes; tabular monospace reserved strictly for numeric instrumentation, never decorative captions.

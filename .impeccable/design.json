@@ -1,0 +1,117 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-11-26T14:29:00Z",
+  "title": "Design System: CA Studio",
+  "extensions": {
+    "colorMeta": {
+      "ground": {
+        "role": "neutral",
+        "displayName": "Obsidian Ground",
+        "canonical": "#0B0C10",
+        "tonalRamp": ["#050608", "#0B0C10", "#13151B", "#1C1F28", "#2A2E3A", "#565C6E", "#B4B8C2", "#F4F5F7"]
+      },
+      "accent-solid": {
+        "role": "primary",
+        "displayName": "Studio Ivory White",
+        "canonical": "#F4F5F7",
+        "tonalRamp": ["#1C1D20", "#383A40", "#5C606A", "#878C99", "#B4B8C2", "#D6D9E0", "#F4F5F7", "#FFFFFF"]
+      },
+      "danger": {
+        "role": "semantic",
+        "displayName": "Destructive Red",
+        "canonical": "#EF4444",
+        "tonalRamp": ["#450A0A", "#7F1D1D", "#991B1B", "#B91C1C", "#DC2626", "#EF4444", "#F87171", "#FCA5A5"]
+      }
+    },
+    "typographyMeta": {
+      "headline": { "displayName": "Headline", "purpose": "Empty stage heading." },
+      "title": { "displayName": "Title", "purpose": "Panel headers and modal titles." },
+      "body": { "displayName": "Body", "purpose": "Control descriptions, status messages, error recovery." },
+      "sublabel": { "displayName": "Sublabel", "purpose": "Inspector subsection headings." },
+      "label": { "displayName": "Label", "purpose": "Tool rail captions, field labels, segmented pills." },
+      "caption": { "displayName": "Caption", "purpose": "Compact filter labels, ratio chips, helper hints." },
+      "micro": { "displayName": "Micro", "purpose": "Phase 2 preview tag badges." },
+      "numeric": { "displayName": "Numeric", "purpose": "Tabular measurements, zoom %, pixel dimensions, ratios." }
+    },
+    "shadows": [
+      {
+        "name": "canvas-stage",
+        "value": "0 28px 72px -18px rgba(0, 0, 0, 0.78), 0 0 0 1px rgba(255, 255, 255, 0.09)",
+        "purpose": "Anchors the active composition canvas against the ambient obsidian background."
+      },
+      {
+        "name": "floating-glass",
+        "value": "0 8px 28px -8px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.14)",
+        "purpose": "Lifts circular mobile controls, floating capsules, and popovers."
+      }
+    ],
+    "motion": [
+      {
+        "name": "ease-obsidian",
+        "value": "cubic-bezier(0.22, 1, 0.36, 1)",
+        "purpose": "Crisp exponential ease-out for glass controls, panels, and active capsules."
+      }
+    ],
+    "breakpoints": [
+      { "name": "mobile", "value": "< 768px" },
+      { "name": "desktop", "value": ">= 768px" }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Action Pill",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "High-contrast ivory pill used for Export and Upload primary actions.",
+      "html": "<button class=\"ds-btn-primary\">匯出</button>",
+      "css": ".ds-btn-primary { background: #F4F5F7; color: #0B0C10; border: none; border-radius: 9999px; padding: 10px 20px; font-family: \"IBM Plex Sans\", \"Noto Sans TC\", sans-serif; font-weight: 600; font-size: 13px; cursor: pointer; transition: background 160ms cubic-bezier(0.22,1,0.36,1), transform 160ms cubic-bezier(0.22,1,0.36,1); } .ds-btn-primary:hover { background: #FFFFFF; } .ds-btn-primary:active { transform: scale(0.98); } .ds-btn-primary:focus-visible { outline: 2px solid #F4F5F7; outline-offset: 2px; }"
+    },
+    {
+      "name": "Obsidian Glass Capsule",
+      "kind": "button",
+      "refersTo": "button-glass",
+      "description": "Frosted translucent darkroom button with hairline perimeter border.",
+      "html": "<button class=\"ds-btn-glass\">智慧漸層</button>",
+      "css": ".ds-btn-glass { background: rgba(255,255,255,0.06); color: #F4F5F7; border: 1px solid rgba(255,255,255,0.12); border-radius: 12px; padding: 10px 14px; font-family: \"IBM Plex Sans\", \"Noto Sans TC\", sans-serif; font-size: 12px; font-weight: 500; cursor: pointer; backdrop-filter: blur(20px) saturate(160%); transition: background 180ms cubic-bezier(0.22,1,0.36,1), border-color 180ms; } .ds-btn-glass:hover { background: rgba(255,255,255,0.12); border-color: rgba(255,255,255,0.22); } .ds-btn-glass:focus-visible { outline: 2px solid #F4F5F7; outline-offset: 2px; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Editorial Obsidian Darkroom",
+    "overview": "CA Studio is an Operate-mode creative workspace built around a single conviction: the user's photograph is the sole chromatic centerpiece. The surrounding workspace recedes into matte obsidian (#0B0C10), softly lit by a low-opacity ambient halo extracted directly from the active photograph.",
+    "keyCharacteristics": [
+      "Photo-reactive ambient darkroom glow (opacity <= 0.18) behind neutral obsidian surfaces.",
+      "Two-tier frosted glass material with specular top borders (backdrop-filter: blur(20px-28px) saturate(160%)).",
+      "Monochrome white/silver active pills and crisp tabular numerals for measurements.",
+      "Dual-device fluency: Instagram-style right-edge circular glass rail on mobile (< 768px), three-zone studio workbench on desktop (>= 768px)."
+    ],
+    "rules": [
+      {
+        "name": "The Photo-Only Color Rule",
+        "body": "Chrome never introduces purple, violet, neon cyan, or multi-stop decorative gradients. Color enters the interface solely through the user's photograph, its extracted ambient glow (capped at 0.18 opacity), and the live color swatch chips.",
+        "section": "colors"
+      },
+      {
+        "name": "The Contrast Floor Rule",
+        "body": "Every readable label on dark glass maintains at least 4.5:1 contrast; never drop body or helper text below #878C99.",
+        "section": "colors"
+      },
+      {
+        "name": "The No-Eyebrow Rule",
+        "body": "Section headers stand directly on their own weight without tracked-out uppercase kickers or 01 / 02 prefixes above them.",
+        "section": "typography"
+      }
+    ],
+    "dos": [
+      "Do keep 44x44px minimum hit targets and 8px spacing between all mobile controls.",
+      "Do guard every keyboard shortcut and Enter handler with !e.isComposing && e.keyCode !== 229 for Traditional Chinese IME safety.",
+      "Do respect prefers-reduced-motion: reduce by collapsing non-essential transitions and ambient glow animations.",
+      "Do provide single-pointer button/slider alternatives (Fit/Fill, Center, Rotate, Nudge) alongside canvas drag gestures."
+    ],
+    "donts": [
+      "Don't use purple, violet, pink, or iridescent AI-style gradients on any UI button, card, or background chrome.",
+      "Don't use emoji as structural icons; every icon must come from Lucide React or the official CA_logo SVG.",
+      "Don't place the CA watermark onto the editable Fabric canvas; it exists strictly in the offscreen export pipeline.",
+      "Don't nest bordered glass cards inside bordered glass cards."
+    ]
+  }
+}
