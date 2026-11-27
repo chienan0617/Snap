@@ -5,6 +5,7 @@ import { useAutoSaveDrafts } from '../../hooks/useAutoSaveDrafts';
 import { useCutoutLibrary } from '../../hooks/useCutoutLibrary';
 import { useIsMobile } from '../../hooks/useIsMobile';
 import { useKeyboardShortcuts } from '../../hooks/useKeyboardShortcuts';
+import { debugLogger, extractErrorInfo } from '../../services/debugLogger';
 import { idbStorageAdapter } from '../../storage/idbStorageAdapter';
 import { useEditorStore } from '../../store/useEditorStore';
 import { CanvasViewport } from '../canvas/CanvasViewport';
@@ -12,6 +13,7 @@ import { EmptyUploadStage } from '../canvas/EmptyUploadStage';
 import { ImeTextOverlay } from '../canvas/ImeTextOverlay';
 import { MobileTrashZone } from '../canvas/MobileTrashZone';
 import { CutoutModal } from '../cutout/CutoutModal';
+import { DebugLogDrawer } from '../debug/DebugLogDrawer';
 import { DraftsModal } from '../drafts/DraftsModal';
 import { ExportModal } from '../export/ExportModal';
 import { DesktopInspector } from './DesktopInspector';
@@ -31,6 +33,7 @@ export function StudioShell() {
   const openCutoutModal = useEditorStore((s) => s.openCutoutModal);
   const startBlankCanvas = useEditorStore((s) => s.startBlankCanvas);
   const createNewEmptyStudio = useEditorStore((s) => s.createNewEmptyStudio);
+  const setDebugDrawerOpen = useEditorStore((s) => s.setDebugDrawerOpen);
   const showToast = useEditorStore((s) => s.showToast);
   const clearToast = useEditorStore((s) => s.clearToast);
 
@@ -72,7 +75,15 @@ export function StudioShell() {
           hadCanvasBefore ? COPY.toasts.photoReplaced : COPY.toasts.photoLoaded,
           'success',
         );
-      } catch {
+      } catch (err) {
+        const info = extractErrorInfo(err);
+        debugLogger.error(
+          'upload.photo',
+          'handlePhotoFile',
+          '匯入主圖照片失敗',
+          `${info.name}: ${info.message}`,
+          { fileName: file.name, fileSize: file.size, fileType: file.type },
+        );
         showToast(COPY.emptyStage.invalidFile, 'error');
       }
     },
@@ -88,7 +99,15 @@ export function StudioShell() {
           useEditorStore.getState().setActiveTool('pip', true);
         }
         showToast(COPY.toasts.pipAdded, 'success');
-      } catch {
+      } catch (err) {
+        const info = extractErrorInfo(err);
+        debugLogger.error(
+          'upload.pip',
+          'handlePipFile',
+          '匯入疊加照片失敗',
+          `${info.name}: ${info.message}`,
+          { fileName: file.name, fileSize: file.size, fileType: file.type },
+        );
         showToast(COPY.emptyStage.invalidFile, 'error');
       }
     },
@@ -102,9 +121,22 @@ export function StudioShell() {
     },
   });
 
+  // Support ?debug=1 URL query to open diagnostic drawer immediately on load
+  useEffect(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('debug') === '1') {
+        setDebugDrawerOpen(true);
+      }
+    } catch {
+      // ignore
+    }
+  }, [setDebugDrawerOpen]);
+
   useEffect(() => {
     if (!toast) return;
-    const timer = window.setTimeout(() => clearToast(), 2600);
+    const duration = toast.tone === 'error' ? 4800 : 2600;
+    const timer = window.setTimeout(() => clearToast(), duration);
     return () => window.clearTimeout(timer);
   }, [toast, clearToast]);
 
@@ -272,15 +304,32 @@ export function StudioShell() {
       {/* Drafts Library Modal */}
       <DraftsModal onSaveCurrentNow={saveCurrentNow} />
 
-      {/* Animated frosted glass status toast */}
+      {/* Debug Logging & Diagnostics Drawer */}
+      <DebugLogDrawer />
+
+      {/* Animated frosted glass status toast (error toasts allow 1-tap inspection) */}
       {toast && (
         <div
           key={toast.id}
           role="status"
           aria-live="polite"
-          className="pointer-events-none fixed top-16 md:top-16 left-1/2 z-50 px-4 py-2 rounded-full glass-bar text-xs font-medium text-[#F4F5F7] whitespace-nowrap animate-toast-in"
+          className={`fixed top-16 md:top-16 left-1/2 z-50 px-4 py-2 rounded-full glass-bar text-xs font-medium text-[#F4F5F7] max-w-[92vw] flex items-center gap-2 animate-toast-in ${
+            toast.tone === 'error' ? 'pointer-events-auto border-red-400/35' : 'pointer-events-none'
+          }`}
         >
-          {toast.message}
+          <span className="truncate">{toast.message}</span>
+          {toast.tone === 'error' && (
+            <button
+              type="button"
+              onClick={() => {
+                clearToast();
+                setDebugDrawerOpen(true);
+              }}
+              className="shrink-0 px-2 py-0.5 rounded-full bg-red-500/25 border border-red-400/40 text-[11px] font-semibold text-red-100 hover:bg-red-500/35 cursor-pointer"
+            >
+              {COPY.debug.inspectError}
+            </button>
+          )}
         </div>
       )}
     </div>

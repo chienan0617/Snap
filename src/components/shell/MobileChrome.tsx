@@ -12,6 +12,7 @@ import {
   Save,
   SlidersHorizontal,
   Sticker,
+  Terminal,
   Type,
   Undo2,
   type LucideIcon,
@@ -21,6 +22,7 @@ import caLogoUrl from '../../assets/ca-logo.svg';
 import { COPY } from '../../constants/copy.zh-TW';
 import { TOOL_REGISTRY, type ToolDefinition } from '../../registries/tools';
 import { useEditorStore } from '../../store/useEditorStore';
+import { useDebugErrorCount } from '../debug/DebugLogDrawer';
 import { MobileToolHud } from './MobileToolHud';
 
 const ICON_MAP: Record<ToolDefinition['iconName'], LucideIcon> = {
@@ -63,8 +65,10 @@ export function MobileChrome({
   const setEditingTextId = useEditorStore((s) => s.setEditingTextId);
   const setExportModalOpen = useEditorStore((s) => s.setExportModalOpen);
   const setDraftsModalOpen = useEditorStore((s) => s.setDraftsModalOpen);
+  const setDebugDrawerOpen = useEditorStore((s) => s.setDebugDrawerOpen);
   const addTextLayer = useEditorStore((s) => s.addTextLayer);
   const showToast = useEditorStore((s) => s.showToast);
+  const debugErrorCount = useDebugErrorCount();
 
   const pastCount = useStore(useEditorStore.temporal, (s) => s.pastStates.length);
   const futureCount = useStore(useEditorStore.temporal, (s) => s.futureStates.length);
@@ -135,6 +139,21 @@ export function MobileChrome({
               <Save className="w-[18px] h-[18px]" strokeWidth={1.75} aria-hidden="true" />
             </button>
           )}
+
+          <button
+            type="button"
+            aria-label={COPY.debug.buttonLabel}
+            onClick={() => setDebugDrawerOpen(true)}
+            className="relative w-11 h-11 rounded-full glass-bar flex items-center justify-center text-[#F4F5F7] active:scale-95 transition-transform cursor-pointer"
+          >
+            <Terminal className="w-[18px] h-[18px]" strokeWidth={1.75} aria-hidden="true" />
+            {debugErrorCount > 0 && (
+              <span
+                aria-hidden="true"
+                className="absolute top-2 right-2 w-2 h-2 rounded-full bg-red-500 ring-2 ring-[#0B0C10]"
+              />
+            )}
+          </button>
 
           <button
             type="button"

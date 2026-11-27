@@ -12,6 +12,7 @@ import {
   type RenderedExportResult,
 } from '../../engine/exportPipeline';
 import { getCachedImage, loadImageElement } from '../../engine/imageLoader';
+import { debugLogger, extractErrorInfo } from '../../services/debugLogger';
 import { useEditorStore } from '../../store/useEditorStore';
 
 export function ExportModal() {
@@ -69,7 +70,15 @@ export function ExportModal() {
 
         setResult(rendered);
         setPreviewUrl(rendered.canvas.toDataURL('image/png'));
-      } catch {
+      } catch (err) {
+        const info = extractErrorInfo(err);
+        debugLogger.error(
+          'export',
+          'renderExportCanvas',
+          '匯出合成畫布失敗',
+          `${info.name}: ${info.message}`,
+          { ratioId: doc.ratioId, pipCount: doc.pipLayers.length, stack: info.stack },
+        );
         if (!cancelled) {
           setErrorMessage(COPY.exportModal.exportError);
         }

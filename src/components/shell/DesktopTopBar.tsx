@@ -1,9 +1,10 @@
-import { Check, Download, FolderClock, Home, Redo2, Save, Undo2 } from 'lucide-react';
+import { Check, Download, FolderClock, Home, Redo2, Save, Terminal, Undo2 } from 'lucide-react';
 import { useStore } from 'zustand';
 import caLogoUrl from '../../assets/ca-logo.svg';
 import { COPY } from '../../constants/copy.zh-TW';
 import { RATIO_REGISTRY } from '../../registries/ratios';
 import { useEditorStore } from '../../store/useEditorStore';
+import { useDebugErrorCount } from '../debug/DebugLogDrawer';
 
 interface DesktopTopBarProps {
   onGoHome: () => Promise<void>;
@@ -18,7 +19,9 @@ export function DesktopTopBar({ onGoHome, onSaveNow }: DesktopTopBarProps) {
   const setRatio = useEditorStore((s) => s.setRatio);
   const setExportModalOpen = useEditorStore((s) => s.setExportModalOpen);
   const setDraftsModalOpen = useEditorStore((s) => s.setDraftsModalOpen);
+  const setDebugDrawerOpen = useEditorStore((s) => s.setDebugDrawerOpen);
   const showToast = useEditorStore((s) => s.showToast);
+  const debugErrorCount = useDebugErrorCount();
 
   const pastCount = useStore(useEditorStore.temporal, (s) => s.pastStates.length);
   const futureCount = useStore(useEditorStore.temporal, (s) => s.futureStates.length);
@@ -145,6 +148,26 @@ export function DesktopTopBar({ onGoHome, onSaveNow }: DesktopTopBarProps) {
             <span className="px-1.5 py-0.5 rounded-full bg-white/16 text-[11px] font-numeric text-white">
               {draftsCount}
             </span>
+          )}
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setDebugDrawerOpen(true)}
+          title={
+            debugErrorCount > 0
+              ? `${COPY.debug.buttonLabel}（${debugErrorCount} 個錯誤）`
+              : COPY.debug.buttonLabel
+          }
+          aria-label={COPY.debug.buttonLabel}
+          className="relative w-9 h-9 rounded-full glass-capsule flex items-center justify-center text-[#C5C9D4] hover:text-white cursor-pointer"
+        >
+          <Terminal className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
+          {debugErrorCount > 0 && (
+            <span
+              aria-hidden="true"
+              className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-red-500 ring-2 ring-[#0B0C10]"
+            />
           )}
         </button>
 

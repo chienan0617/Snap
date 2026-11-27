@@ -15,6 +15,7 @@ import { hasActiveAdjustments, interpolateRecipe } from '../engine/filterPipelin
 import { getNextPipMask, measurePipBox } from '../engine/pipRenderer';
 import { snapNormalizedPosition, snapRotationAngle } from '../engine/snapGuides';
 import { measureStickerDimensions } from '../engine/stickerRenderer';
+import { debugLogger, explainFetchFailure } from '../services/debugLogger';
 import { mapCutoutErrorToZhMessage, mapServerErrorCode } from '../services/photoStudioApi';
 import { CutoutLibraryStore, MAX_SAVED_CUTOUTS } from '../storage/cutoutLibraryStore';
 import { FILTER_REGISTRY, getFilterDefinition } from '../registries/filters';
@@ -442,5 +443,36 @@ describe('Phase 3: AI Cutout Preprocessing, API Mapping, Store & Personal Cutout
 
     await lib.deleteCutout(listed[0].id);
     expect((await lib.listCutouts()).length).toBe(MAX_SAVED_CUTOUTS - 1);
+  });
+
+  it('records structured debug logs with scope, stage, root-cause reason, and exportable report', () => {
+    debugLogger.clear();
+    debugLogger.info('photoStudio.quota', 'GET /photoStudio/quota', '配額同步完成', { remaining: 14 });
+    debugLogger.error(
+      'photoStudio.removeBg',
+      'Worker:validate_magic_bytes',
+      'AI 去背後端回傳錯誤',
+      'HTTP 400 [INVALID_IMAGE] Uploaded file is not valid',
+      { requestId: 'req-123' },
+    );
+
+    expect(debugLogger.getEntries().length).toBe(2);
+    expect(debugLogger.getErrorCount()).toBe(1);
+
+    const report = debugLogger.formatReportText();
+    expect(report).toContain('CA Studio Debug Report');
+    expect(report).toContain('Worker:validate_magic_bytes');
+    expect(report).toContain('req-123');
+
+    const timeoutReason = explainFetchFailure('https://cas.cas617.workers.dev/photoStudio/removeBg', new Error('AbortError'), {
+      timedOut: true,
+      timeoutMs: 30_000,
+      elapsedMs: 30_012,
+    });
+    expect(timeoutReason).toContain('請求逾時');
+    expect(timeoutReason).toContain('30 秒');
+
+    debugLogger.clear();
+    expect(debugLogger.getEntries().length).toBe(0);
   });
 });

@@ -1,3 +1,5 @@
+import { debugLogger, extractErrorInfo } from '../services/debugLogger';
+
 export const MAX_CUTOUT_UPLOAD_EDGE = 1600;
 
 export function blobToDataUrl(blob: Blob): Promise<string> {
@@ -66,41 +68,70 @@ export async function preprocessForCutout(input: Blob): Promise<{
   height: number;
   previewDataUrl: string;
 }> {
-  const img = await loadBlobAsImage(input);
-  const srcW = img.naturalWidth || img.width || 1;
-  const srcH = img.naturalHeight || img.height || 1;
-  const target = computeCutoutUploadDimensions(srcW, srcH, MAX_CUTOUT_UPLOAD_EDGE);
+  const startedAt = Date.now();
+  try {
+    const img = await loadBlobAsImage(input);
+    const srcW = img.naturalWidth || img.width || 1;
+    const srcH = img.naturalHeight || img.height || 1;
+    const target = computeCutoutUploadDimensions(srcW, srcH, MAX_CUTOUT_UPLOAD_EDGE);
 
-  const canvas = document.createElement('canvas');
-  canvas.width = target.width;
-  canvas.height = target.height;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) {
-    throw new Error('Canvas 2D context unavailable');
-  }
+    const canvas = document.createElement('canvas');
+    canvas.width = target.width;
+    canvas.height = target.height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) {
+      throw new Error('Canvas 2D context unavailable');
+    }
 
-  ctx.imageSmoothingEnabled = true;
-  ctx.imageSmoothingQuality = 'high';
-  ctx.drawImage(img, 0, 0, target.width, target.height);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(img, 0, 0, target.width, target.height);
 
-  const mime = input.type === 'image/png' ? 'image/png' : 'image/jpeg';
-  const quality = mime === 'image/jpeg' ? 0.9 : undefined;
+    const mime = input.type === 'image/png' ? 'image/png' : 'image/jpeg';
+    const quality = mime === 'image/jpeg' ? 0.9 : undefined;
 
-  const blob = await new Promise<Blob>((resolve, reject) => {
-    canvas.toBlob(
-      (b) => (b ? resolve(b) : reject(new Error('Failed to encode preprocessed photo'))),
-      mime,
-      quality,
+    const blob = await new Promise<Blob>((resolve, reject) => {
+      canvas.toBlob(
+        (b) => (b ? resolve(b) : reject(new Error('Failed to encode preprocessed photo'))),
+        mime,
+        quality,
+      );
+    });
+
+    const previewDataUrl = canvas.toDataURL('image/jpeg', 0.85);
+    debugLogger.info(
+      'cutout.preprocess',
+      'preprocessForCutout',
+      `前處理完成 (${srcW}×${srcH} → ${target.width}×${target.height})`,
+      {
+        inputBytes: input.size,
+        inputMime: input.type || 'unknown',
+        outputBytes: blob.size,
+        outputMime: mime,
+        durationMs: Date.now() - startedAt,
+      },
     );
-  });
-
-  const previewDataUrl = canvas.toDataURL('image/jpeg', 0.85);
-  return {
-    blob,
-    width: target.width,
-    height: target.height,
-    previewDataUrl,
-  };
+    return {
+      blob,
+      width: target.width,
+      height: target.height,
+      previewDataUrl,
+    };
+  } catch (err) {
+    const info = extractErrorInfo(err);
+    debugLogger.error(
+      'cutout.preprocess',
+      'preprocessForCutout',
+      '圖片前處理失敗（無法解碼或縮放）',
+      `${info.name}: ${info.message}`,
+      {
+        inputBytes: input.size,
+        inputMime: input.type || 'unknown',
+        durationMs: Date.now() - startedAt,
+      },
+    );
+    throw err;
+  }
 }
 
 export interface CutoutOutlineOptions {

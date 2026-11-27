@@ -99,6 +99,7 @@ export interface EditorStoreState {
   desktopInspectorOpen: boolean;
   exportModalOpen: boolean;
   draftsModalOpen: boolean;
+  debugDrawerOpen: boolean;
   eyedropperTarget: EyedropperTarget | null;
   brushSettings: BrushSettings;
   filterSubTab: 'presets' | 'adjust';
@@ -196,6 +197,7 @@ export interface EditorStoreState {
   setDesktopInspectorOpen: (open: boolean) => void;
   setExportModalOpen: (open: boolean) => void;
   setDraftsModalOpen: (open: boolean) => void;
+  setDebugDrawerOpen: (open: boolean) => void;
   setEyedropperTarget: (target: EyedropperTarget | null) => void;
   setBrushSettings: (patch: Partial<BrushSettings>) => void;
   setFilterSubTab: (tab: 'presets' | 'adjust') => void;
@@ -238,6 +240,7 @@ export const useEditorStore = create<EditorStoreState>()(
       desktopInspectorOpen: true,
       exportModalOpen: false,
       draftsModalOpen: false,
+      debugDrawerOpen: false,
       eyedropperTarget: null,
       brushSettings: {
         mode: 'marker',
@@ -1073,6 +1076,8 @@ export const useEditorStore = create<EditorStoreState>()(
       setExportModalOpen: (open) => set({ exportModalOpen: open, eyedropperTarget: null }),
 
       setDraftsModalOpen: (open) => set({ draftsModalOpen: open, eyedropperTarget: null }),
+
+      setDebugDrawerOpen: (open) => set({ debugDrawerOpen: open }),
 
       setEyedropperTarget: (target) => set({ eyedropperTarget: target }),
 

@@ -2,9 +2,11 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   BookmarkPlus,
   Check,
+  Copy,
   Loader2,
   RefreshCw,
   Scissors,
+  Terminal,
   X,
 } from 'lucide-react';
 import { COPY } from '../../constants/copy.zh-TW';
@@ -13,6 +15,7 @@ import {
   preprocessForCutout,
   renderCutoutWithOutline,
 } from '../../engine/cutoutProcessor';
+import { debugLogger, extractErrorInfo } from '../../services/debugLogger';
 import {
   PhotoStudioApiError,
   requestBackgroundRemoval,
@@ -28,6 +31,16 @@ interface CutoutModalProps {
 
 type ModalPhase = 'preprocessing' | 'uploading' | 'ready' | 'error';
 
+interface CutoutErrorDiagnostic {
+  stage: string;
+  code: string;
+  status?: number;
+  reason: string;
+  url?: string;
+  requestId?: string;
+  durationMs?: number;
+}
+
 export function CutoutModal({ onSaveToLibrary, onRefreshQuota }: CutoutModalProps) {
   const session = useEditorStore((s) => s.cutoutModalSession);
   const quota = useEditorStore((s) => s.cutoutQuota);
@@ -36,11 +49,14 @@ export function CutoutModal({ onSaveToLibrary, onRefreshQuota }: CutoutModalProp
   const addCutoutLayer = useEditorStore((s) => s.addCutoutLayer);
   const replacePipWithCutout = useEditorStore((s) => s.replacePipWithCutout);
   const setMobileSheetOpen = useEditorStore((s) => s.setMobileSheetOpen);
+  const setDebugDrawerOpen = useEditorStore((s) => s.setDebugDrawerOpen);
   const showToast = useEditorStore((s) => s.showToast);
 
   const [phase, setPhase] = useState<ModalPhase>('preprocessing');
   const [sourcePreviewUrl, setSourcePreviewUrl] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [errorDiag, setErrorDiag] = useState<CutoutErrorDiagnostic | null>(null);
+  const [copiedDiag, setCopiedDiag] = useState(false);
   const [runNonce, setRunNonce] = useState(0);
 
   // Raw cutout output from Cloudflare Images
@@ -90,6 +106,8 @@ export function CutoutModal({ onSaveToLibrary, onRefreshQuota }: CutoutModalProp
       setCutoutImg(null);
       setRendered(null);
       setErrorMessage(null);
+      setErrorDiag(null);
+      setCopiedDiag(false);
       return;
     }
 
@@ -99,6 +117,8 @@ export function CutoutModal({ onSaveToLibrary, onRefreshQuota }: CutoutModalProp
 
     setPhase('preprocessing');
     setErrorMessage(null);
+    setErrorDiag(null);
+    setCopiedDiag(false);
     setRawPngBlob(null);
     setCutoutImg(null);
     setRendered(null);
@@ -107,11 +127,13 @@ export function CutoutModal({ onSaveToLibrary, onRefreshQuota }: CutoutModalProp
     setOutlineColor('#FFFFFF');
 
     const run = async () => {
+      let currentStage = 'cutout.preprocess';
       try {
         const pre = await preprocessForCutout(session.sourceBlob);
         if (cancelled) return;
         setSourcePreviewUrl(pre.previewDataUrl);
         setPhase('uploading');
+        currentStage = 'POST /photoStudio/removeBg';
 
         const { pngBlob, quota: nextQuota } = await requestBackgroundRemoval(
           pre.blob,
@@ -125,6 +147,7 @@ export function CutoutModal({ onSaveToLibrary, onRefreshQuota }: CutoutModalProp
           void onRefreshQuota();
         }
 
+        currentStage = 'cutout.decodePng';
         const img = await loadBlobAsImage(pngBlob);
         if (cancelled) return;
 
@@ -142,10 +165,32 @@ export function CutoutModal({ onSaveToLibrary, onRefreshQuota }: CutoutModalProp
             void onRefreshQuota();
           }
           setErrorMessage(err.userMessage);
+          setErrorDiag({
+            stage: err.stage,
+            code: err.serverCode ?? err.code,
+            status: err.status,
+            reason: err.causeDetail ?? err.serverMessage ?? err.userMessage,
+            url: err.url,
+            requestId: err.requestId,
+            durationMs: err.durationMs,
+          });
           showToast(err.userMessage, 'error');
         } else {
+          const info = extractErrorInfo(err);
+          debugLogger.error(
+            'cutout.modal',
+            currentStage,
+            '去背流程發生非預期錯誤',
+            `${info.name}: ${info.message}`,
+            { stack: info.stack },
+          );
           const fallback = '去背處理失敗，請重新嘗試（本次未扣次數）。';
           setErrorMessage(fallback);
+          setErrorDiag({
+            stage: currentStage,
+            code: info.name,
+            reason: info.message,
+          });
           showToast(fallback, 'error');
         }
         setPhase('error');
@@ -178,7 +223,16 @@ export function CutoutModal({ onSaveToLibrary, onRefreshQuota }: CutoutModalProp
         .then((res) => {
           if (!cancelled) setRendered(res);
         })
-        .catch(() => undefined);
+        .catch((err) => {
+          const info = extractErrorInfo(err);
+          debugLogger.error(
+            'cutout.outline',
+            'renderCutoutWithOutline',
+            '貼紙描邊合成失敗',
+            `${info.name}: ${info.message}`,
+            { outlineEnabled, outlineWidth, outlineColor },
+          );
+        });
     }, 35);
 
     return () => {
@@ -209,7 +263,17 @@ export function CutoutModal({ onSaveToLibrary, onRefreshQuota }: CutoutModalProp
     if (!rendered || saving) return;
     setSaving(true);
     try {
-      await persistLibraryRecord();
+      try {
+        await persistLibraryRecord();
+      } catch (err) {
+        const info = extractErrorInfo(err);
+        debugLogger.warn(
+          'storage.cutoutLibrary',
+          'saveCutout',
+          '去背貼圖已加入畫布，但存入本機貼圖庫失敗',
+          `${info.name}: ${info.message}`,
+        );
+      }
       if (session.replacePipId) {
         replacePipWithCutout(session.replacePipId, {
           src: rendered.dataUrl,
@@ -239,6 +303,15 @@ export function CutoutModal({ onSaveToLibrary, onRefreshQuota }: CutoutModalProp
       await persistLibraryRecord();
       showToast(COPY.cutout.savedToLibrary, 'success');
       closeCutoutModal();
+    } catch (err) {
+      const info = extractErrorInfo(err);
+      debugLogger.error(
+        'storage.cutoutLibrary',
+        'saveCutout',
+        '儲存去背貼圖至本機失敗',
+        `${info.name}: ${info.message}`,
+      );
+      showToast('儲存去背貼圖失敗，請檢查瀏覽器儲存空間。', 'error');
     } finally {
       setSaving(false);
     }
@@ -319,18 +392,86 @@ export function CutoutModal({ onSaveToLibrary, onRefreshQuota }: CutoutModalProp
               </div>
             </div>
           ) : phase === 'error' ? (
-            <div className="py-6 px-3 flex flex-col items-center text-center gap-3">
-              <p className="text-xs leading-relaxed text-[#E6E8EE] max-w-[300px]">
+            <div className="py-4 px-2 w-full flex flex-col items-center text-center gap-3">
+              <p className="text-xs leading-relaxed text-[#E6E8EE] max-w-[320px]">
                 {errorMessage}
               </p>
-              <button
-                type="button"
-                onClick={() => setRunNonce((n) => n + 1)}
-                className="min-h-[38px] px-4 rounded-full glass-capsule text-xs font-medium text-white flex items-center gap-1.5 cursor-pointer"
-              >
-                <RefreshCw className="w-3.5 h-3.5" strokeWidth={1.8} aria-hidden="true" />
-                <span>{COPY.cutout.retry}</span>
-              </button>
+
+              {errorDiag && (
+                <div className="w-full text-left rounded-xl bg-red-500/[0.08] border border-red-400/25 p-3 space-y-1.5 text-[11px]">
+                  <div className="flex items-center justify-between gap-2 text-red-200 font-semibold">
+                    <span>{COPY.cutout.errorDetailTitle}</span>
+                    <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-red-500/20">
+                      {errorDiag.status ? `HTTP ${errorDiag.status} · ` : ''}
+                      {errorDiag.code}
+                    </span>
+                  </div>
+                  <div className="text-[#D2D6E0] leading-relaxed break-all">
+                    <span className="text-[#A6ABB8]">{COPY.cutout.errorLocationLabel}：</span>
+                    <span className="font-mono text-[#F4F5F7]">{errorDiag.stage}</span>
+                  </div>
+                  <div className="text-red-100 leading-relaxed break-words">
+                    <span className="text-red-200/80">{COPY.cutout.errorReasonLabel}：</span>
+                    {errorDiag.reason}
+                  </div>
+                  {errorDiag.url && (
+                    <div className="text-[#C5C9D4] leading-relaxed break-all font-mono text-[10px]">
+                      <span className="text-[#A6ABB8] font-sans text-[11px]">
+                        {COPY.cutout.errorEndpointLabel}：
+                      </span>
+                      {errorDiag.url}
+                    </div>
+                  )}
+                  {errorDiag.requestId && (
+                    <div className="text-[#C5C9D4] font-mono text-[10px] break-all">
+                      <span className="text-[#A6ABB8] font-sans text-[11px]">
+                        {COPY.cutout.errorRequestIdLabel}：
+                      </span>
+                      {errorDiag.requestId}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setRunNonce((n) => n + 1)}
+                  className="min-h-[38px] px-4 rounded-full btn-primary-ivory text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" strokeWidth={2} aria-hidden="true" />
+                  <span>{COPY.cutout.retry}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDebugDrawerOpen(true)}
+                  className="min-h-[38px] px-3.5 rounded-full glass-capsule text-xs font-medium text-[#F4F5F7] flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Terminal className="w-3.5 h-3.5" strokeWidth={1.8} aria-hidden="true" />
+                  <span>{COPY.cutout.openDebugLogs}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    void navigator.clipboard
+                      ?.writeText(debugLogger.formatReportText())
+                      .then(() => {
+                        setCopiedDiag(true);
+                        showToast(COPY.cutout.diagnosticsCopied, 'success');
+                        window.setTimeout(() => setCopiedDiag(false), 1800);
+                      })
+                      .catch(() => setDebugDrawerOpen(true));
+                  }}
+                  className="min-h-[38px] px-3.5 rounded-full glass-capsule text-xs font-medium text-[#C5C9D4] hover:text-white flex items-center gap-1.5 cursor-pointer"
+                >
+                  {copiedDiag ? (
+                    <Check className="w-3.5 h-3.5 text-emerald-300" strokeWidth={2.2} aria-hidden="true" />
+                  ) : (
+                    <Copy className="w-3.5 h-3.5" strokeWidth={1.8} aria-hidden="true" />
+                  )}
+                  <span>{COPY.cutout.copyDiagnostics}</span>
+                </button>
+              </div>
             </div>
           ) : rendered ? (
             <img

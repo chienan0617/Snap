@@ -1,5 +1,6 @@
 import { useCallback, useEffect } from 'react';
 import { blobToDataUrl } from '../engine/cutoutProcessor';
+import { debugLogger, extractErrorInfo } from '../services/debugLogger';
 import { fetchCutoutQuota } from '../services/photoStudioApi';
 import { cutoutLibraryStore } from '../storage/cutoutLibraryStore';
 import { useEditorStore } from '../store/useEditorStore';
@@ -11,7 +12,14 @@ async function hydrateRecords(records: SavedCutoutRecord[]): Promise<CutoutLibra
       try {
         const previewDataUrl = await blobToDataUrl(record.outlinedBlob ?? record.pngBlob);
         return { ...record, previewDataUrl };
-      } catch {
+      } catch (err) {
+        const info = extractErrorInfo(err);
+        debugLogger.warn(
+          'storage.cutoutLibrary',
+          'hydrateRecord',
+          `去背貼圖縮圖讀取失敗 (${record.id})`,
+          `${info.name}: ${info.message}`,
+        );
         return null;
       }
     }),
@@ -31,8 +39,14 @@ export function useCutoutLibrary() {
       const records = await cutoutLibraryStore.listCutouts();
       const hydrated = await hydrateRecords(records);
       setCutoutLibrary(hydrated);
-    } catch {
-      // Ignore storage read failures gracefully
+    } catch (err) {
+      const info = extractErrorInfo(err);
+      debugLogger.error(
+        'storage.cutoutLibrary',
+        'listCutouts',
+        '讀取本機去背貼圖庫失敗',
+        `${info.name}: ${info.message}`,
+      );
     }
   }, [setCutoutLibrary]);
 
