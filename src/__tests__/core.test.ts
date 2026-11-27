@@ -349,9 +349,9 @@ describe('Phase 3: AI Cutout Preprocessing, API Mapping, Store & Personal Cutout
     useEditorStore.temporal.getState().clear();
   });
 
-  it('downscales oversized photos to <= 1600px long edge while preserving small images', () => {
-    expect(computeCutoutUploadDimensions(4032, 3024)).toEqual({ width: 1600, height: 1200 });
-    expect(computeCutoutUploadDimensions(3024, 4032)).toEqual({ width: 1200, height: 1600 });
+  it('downscales oversized photos to <= 1280px long edge while preserving small images', () => {
+    expect(computeCutoutUploadDimensions(4032, 3024)).toEqual({ width: 1280, height: 960 });
+    expect(computeCutoutUploadDimensions(3024, 4032)).toEqual({ width: 960, height: 1280 });
     expect(computeCutoutUploadDimensions(1200, 900)).toEqual({ width: 1200, height: 900 });
   });
 

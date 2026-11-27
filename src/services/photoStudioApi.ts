@@ -184,7 +184,7 @@ export async function fetchCutoutQuota(signal?: AbortSignal): Promise<CutoutQuot
 export async function requestBackgroundRemoval(
   imageBlob: Blob,
   externalSignal?: AbortSignal,
-  timeoutMs = 30_000,
+  timeoutMs = 120_000,
 ): Promise<{ pngBlob: Blob; quota: CutoutQuota | null; requestId?: string; durationMs: number }> {
   const baseUrl = getPhotoStudioBaseUrl();
   if (!baseUrl) {
@@ -227,7 +227,12 @@ export async function requestBackgroundRemoval(
 
   try {
     const form = new FormData();
-    const ext = imageBlob.type === 'image/png' ? 'png' : 'jpg';
+    const ext =
+      imageBlob.type === 'image/png'
+        ? 'png'
+        : imageBlob.type === 'image/webp'
+          ? 'webp'
+          : 'jpg';
     form.append('image', imageBlob, `photo.${ext}`);
 
     const res = await fetch(url, {

@@ -1,6 +1,6 @@
 import { debugLogger, extractErrorInfo } from '../services/debugLogger';
 
-export const MAX_CUTOUT_UPLOAD_EDGE = 1600;
+export const MAX_CUTOUT_UPLOAD_EDGE = 1280;
 
 export function blobToDataUrl(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -87,18 +87,22 @@ export async function preprocessForCutout(input: Blob): Promise<{
     ctx.imageSmoothingQuality = 'high';
     ctx.drawImage(img, 0, 0, target.width, target.height);
 
-    const mime = input.type === 'image/png' ? 'image/png' : 'image/jpeg';
-    const quality = mime === 'image/jpeg' ? 0.9 : undefined;
+    const encodeCanvas = (mimeType: string, q: number) =>
+      new Promise<Blob | null>((resolve) => {
+        canvas.toBlob((b) => resolve(b), mimeType, q);
+      });
 
-    const blob = await new Promise<Blob>((resolve, reject) => {
-      canvas.toBlob(
-        (b) => (b ? resolve(b) : reject(new Error('Failed to encode preprocessed photo'))),
-        mime,
-        quality,
-      );
-    });
+    // Prefer WebP 0.82 (preserves alpha & shrinks 3MB uploads by ~8-10x for slow networks);
+    // fall back to JPEG 0.82 if WebP encoding isn't supported.
+    let blob = await encodeCanvas('image/webp', 0.82);
+    if (!blob || blob.type !== 'image/webp') {
+      blob = await encodeCanvas('image/jpeg', 0.82);
+    }
+    if (!blob) {
+      throw new Error('Failed to encode preprocessed photo');
+    }
 
-    const previewDataUrl = canvas.toDataURL('image/jpeg', 0.85);
+    const previewDataUrl = canvas.toDataURL('image/jpeg', 0.82);
     debugLogger.info(
       'cutout.preprocess',
       'preprocessForCutout',
@@ -107,7 +111,7 @@ export async function preprocessForCutout(input: Blob): Promise<{
         inputBytes: input.size,
         inputMime: input.type || 'unknown',
         outputBytes: blob.size,
-        outputMime: mime,
+        outputMime: blob.type,
         durationMs: Date.now() - startedAt,
       },
     );
