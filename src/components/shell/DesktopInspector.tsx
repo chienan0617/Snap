@@ -5,6 +5,7 @@ import { BackgroundPanel } from '../panels/BackgroundPanel';
 import { DrawPanel } from '../panels/DrawPanel';
 import { FilterPanel } from '../panels/FilterPanel';
 import { LayersPanel } from '../panels/LayersPanel';
+import { PipPanel } from '../panels/PipPanel';
 import { RatioPhotoPanel } from '../panels/RatioPhotoPanel';
 import { StickerPanel } from '../panels/StickerPanel';
 import { TextInspectorPanel } from '../panels/TextInspectorPanel';
@@ -12,11 +13,15 @@ import { TextInspectorPanel } from '../panels/TextInspectorPanel';
 interface DesktopInspectorProps {
   onRequestUpload: () => void;
   onRequestPipUpload: () => void;
+  onRequestCutoutUpload: () => void;
+  onRemoveCutoutFromLibrary: (id: string) => Promise<void>;
 }
 
 export function DesktopInspector({
   onRequestUpload,
   onRequestPipUpload,
+  onRequestCutoutUpload,
+  onRemoveCutoutFromLibrary,
 }: DesktopInspectorProps) {
   const activeTool = useEditorStore((s) => s.activeTool);
   const desktopInspectorOpen = useEditorStore((s) => s.desktopInspectorOpen);
@@ -61,8 +66,13 @@ export function DesktopInspector({
           <BackgroundPanel />
         ) : activeTool === 'text' ? (
           <TextInspectorPanel />
+        ) : activeTool === 'pip' ? (
+          <PipPanel onRequestPipUpload={onRequestPipUpload} />
         ) : activeTool === 'sticker' ? (
-          <StickerPanel onRequestPipUpload={onRequestPipUpload} />
+          <StickerPanel
+            onRequestCutoutUpload={onRequestCutoutUpload}
+            onRemoveCutoutFromLibrary={onRemoveCutoutFromLibrary}
+          />
         ) : activeTool === 'draw' ? (
           <DrawPanel />
         ) : activeTool === 'filter' ? (

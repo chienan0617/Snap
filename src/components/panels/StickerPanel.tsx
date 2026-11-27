@@ -8,13 +8,14 @@ import {
   Copy,
   Crosshair,
   Hash,
-  ImagePlus,
   MapPin,
   MessageSquare,
   Music2,
+  Scissors,
   Search,
   Trash2,
   Upload,
+  X,
   type LucideIcon,
 } from 'lucide-react';
 import { COPY } from '../../constants/copy.zh-TW';
@@ -26,7 +27,7 @@ import {
   type StickerCategory,
 } from '../../registries/stickers';
 import { useEditorStore } from '../../store/useEditorStore';
-import type { PipMaskShape, StickerKind } from '../../types/editor';
+import type { StickerKind } from '../../types/editor';
 
 const STICKER_ICONS: Record<StickerKind, LucideIcon> = {
   location: MapPin,
@@ -39,30 +40,25 @@ const STICKER_ICONS: Record<StickerKind, LucideIcon> = {
   qa: MessageSquare,
 };
 
-const PIP_MASKS: readonly { id: PipMaskShape; label: string }[] = [
-  { id: 'rounded', label: COPY.sticker.pipMasks.rounded },
-  { id: 'circle', label: COPY.sticker.pipMasks.circle },
-  { id: 'heart', label: COPY.sticker.pipMasks.heart },
-  { id: 'polaroid', label: COPY.sticker.pipMasks.polaroid },
-];
-
 interface StickerPanelProps {
-  onRequestPipUpload: () => void;
+  onRequestCutoutUpload: () => void;
+  onRemoveCutoutFromLibrary: (id: string) => Promise<void>;
 }
 
-export function StickerPanel({ onRequestPipUpload }: StickerPanelProps) {
+export function StickerPanel({
+  onRequestCutoutUpload,
+  onRemoveCutoutFromLibrary,
+}: StickerPanelProps) {
   const selectedLayer = useEditorStore((s) => s.selectedLayer);
   const stickerLayers = useEditorStore((s) => s.doc.stickerLayers);
-  const pipLayers = useEditorStore((s) => s.doc.pipLayers);
+  const cutoutLibrary = useEditorStore((s) => s.cutoutLibrary);
+  const cutoutQuota = useEditorStore((s) => s.cutoutQuota);
   const addStickerLayer = useEditorStore((s) => s.addStickerLayer);
+  const addCutoutLayer = useEditorStore((s) => s.addCutoutLayer);
   const updateStickerLayer = useEditorStore((s) => s.updateStickerLayer);
   const deleteStickerLayer = useEditorStore((s) => s.deleteStickerLayer);
   const duplicateStickerLayer = useEditorStore((s) => s.duplicateStickerLayer);
   const centerStickerLayer = useEditorStore((s) => s.centerStickerLayer);
-  const updatePipLayer = useEditorStore((s) => s.updatePipLayer);
-  const deletePipLayer = useEditorStore((s) => s.deletePipLayer);
-  const duplicatePipLayer = useEditorStore((s) => s.duplicatePipLayer);
-  const centerPipLayer = useEditorStore((s) => s.centerPipLayer);
   const setSelectedLayer = useEditorStore((s) => s.setSelectedLayer);
   const showToast = useEditorStore((s) => s.showToast);
 
@@ -73,11 +69,6 @@ export function StickerPanel({ onRequestPipUpload }: StickerPanelProps) {
   const activeSticker =
     selectedLayer?.kind === 'sticker'
       ? stickerLayers.find((s) => s.id === selectedLayer.id) ?? null
-      : null;
-
-  const activePip =
-    selectedLayer?.kind === 'pip'
-      ? pipLayers.find((p) => p.id === selectedLayer.id) ?? null
       : null;
 
   const handleCoverUpload = async (e: ChangeEvent<HTMLInputElement>) => {
@@ -274,114 +265,7 @@ export function StickerPanel({ onRequestPipUpload }: StickerPanelProps) {
     );
   }
 
-  // Mode B: Active PiP Foreground Photo Editor
-  if (activePip) {
-    return (
-      <div className="space-y-4">
-        <div className="flex items-center justify-between gap-2">
-          <button
-            type="button"
-            onClick={() => setSelectedLayer(null)}
-            className="min-h-[36px] px-2.5 rounded-xl glass-capsule flex items-center gap-1.5 text-xs text-[#B4B8C2] hover:text-white cursor-pointer"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />
-            <span>{COPY.sticker.backToGallery}</span>
-          </button>
-
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              aria-label={COPY.text.centerText}
-              onClick={() => centerPipLayer(activePip.id)}
-              className="w-9 h-9 rounded-xl glass-capsule flex items-center justify-center text-[#B4B8C2] cursor-pointer"
-            >
-              <Crosshair className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
-            </button>
-            <button
-              type="button"
-              aria-label={COPY.text.duplicateText}
-              onClick={() => duplicatePipLayer(activePip.id)}
-              className="w-9 h-9 rounded-xl glass-capsule flex items-center justify-center text-[#B4B8C2] cursor-pointer"
-            >
-              <Copy className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
-            </button>
-            <button
-              type="button"
-              aria-label={COPY.layers.delete}
-              onClick={() => deletePipLayer(activePip.id)}
-              className="w-9 h-9 rounded-xl glass-capsule flex items-center justify-center text-[#EF4444] cursor-pointer"
-            >
-              <Trash2 className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
-            </button>
-          </div>
-        </div>
-
-        <section className="space-y-2">
-          <span className="block text-[13px] font-semibold text-[#F4F5F7]">
-            {COPY.sticker.pipMaskTitle}
-          </span>
-          <div className="grid grid-cols-2 gap-2">
-            {PIP_MASKS.map((mask) => {
-              const active = activePip.mask === mask.id;
-              return (
-                <button
-                  key={mask.id}
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() => updatePipLayer(activePip.id, { mask: mask.id })}
-                  className={`min-h-[42px] px-3 rounded-xl text-xs font-medium cursor-pointer glass-capsule ${
-                    active ? 'glass-capsule-active text-white' : 'text-[#B4B8C2]'
-                  }`}
-                >
-                  {mask.label}
-                </button>
-              );
-            })}
-          </div>
-        </section>
-
-        {activePip.mask === 'polaroid' && (
-          <div className="space-y-1">
-            <label htmlFor="pip-caption-input" className="block text-xs text-[#B4B8C2]">
-              {COPY.sticker.pipCaptionLabel}
-            </label>
-            <input
-              id="pip-caption-input"
-              type="text"
-              value={activePip.caption}
-              onChange={(e) => updatePipLayer(activePip.id, { caption: e.target.value })}
-              className="w-full min-h-[42px] px-3 rounded-xl bg-white/[0.06] border border-white/15 text-sm text-[#F4F5F7] focus:border-white/40 outline-none"
-            />
-          </div>
-        )}
-
-        <div className="grid grid-cols-2 gap-2">
-          <button
-            type="button"
-            aria-pressed={activePip.shadow}
-            onClick={() => updatePipLayer(activePip.id, { shadow: !activePip.shadow })}
-            className={`min-h-[42px] px-3 rounded-xl text-xs font-medium cursor-pointer glass-capsule ${
-              activePip.shadow ? 'glass-capsule-active text-white' : 'text-[#B4B8C2]'
-            }`}
-          >
-            {COPY.sticker.pipShadow}
-          </button>
-          <button
-            type="button"
-            aria-pressed={activePip.border}
-            onClick={() => updatePipLayer(activePip.id, { border: !activePip.border })}
-            className={`min-h-[42px] px-3 rounded-xl text-xs font-medium cursor-pointer glass-capsule ${
-              activePip.border ? 'glass-capsule-active text-white' : 'text-[#B4B8C2]'
-            }`}
-          >
-            {COPY.sticker.pipBorder}
-          </button>
-        </div>
-      </div>
-    );
-  }
-
-  // Mode C: Compact zero-scroll Sticker Registry Gallery & PiP Importer
+  // Mode B: Compact zero-scroll Sticker Registry Gallery + AI Cutout entry & My Cutouts library
   const filteredStickers = searchStickers(query, category);
 
   return (
@@ -404,13 +288,68 @@ export function StickerPanel({ onRequestPipUpload }: StickerPanelProps) {
         </div>
         <button
           type="button"
-          onClick={onRequestPipUpload}
+          onClick={onRequestCutoutUpload}
+          title={
+            cutoutQuota
+              ? `${COPY.cutout.buttonLabel}（${COPY.cutout.quotaLabel} ${cutoutQuota.remaining}/${cutoutQuota.limit}）`
+              : COPY.cutout.buttonLabel
+          }
           className="shrink-0 min-h-[38px] px-3 rounded-xl btn-primary-ivory text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
         >
-          <ImagePlus className="w-3.5 h-3.5 shrink-0" strokeWidth={2} aria-hidden="true" />
-          <span>疊加相片</span>
+          <Scissors className="w-3.5 h-3.5 shrink-0" strokeWidth={2} aria-hidden="true" />
+          <span>{COPY.cutout.buttonLabel}</span>
         </button>
       </div>
+
+      {/* Personal IndexedDB Cutout Library ("我的去背貼圖") */}
+      {cutoutLibrary.length > 0 && (
+        <section className="space-y-1.5">
+          <div className="flex items-center justify-between text-[11px] text-[#C5C9D4]">
+            <span>{COPY.cutout.myCutoutsTitle}</span>
+            <span className="font-numeric text-[#A6ABB8]">{cutoutLibrary.length}</span>
+          </div>
+          <div className="flex items-center gap-2 overflow-x-auto scrollbar-none py-0.5">
+            {cutoutLibrary.map((item) => (
+              <div
+                key={item.id}
+                className="relative group shrink-0 w-14 h-14 rounded-xl cutout-checkerboard border border-white/15 overflow-hidden"
+              >
+                <button
+                  type="button"
+                  aria-label="套用已儲存去背貼圖"
+                  onClick={() => {
+                    addCutoutLayer({
+                      src: item.previewDataUrl,
+                      width: item.width,
+                      height: item.height,
+                    });
+                    showToast(COPY.cutout.addedToCanvas, 'success');
+                  }}
+                  className="w-full h-full p-1 flex items-center justify-center cursor-pointer"
+                >
+                  <img
+                    src={item.previewDataUrl}
+                    alt=""
+                    className="max-w-full max-h-full object-contain"
+                  />
+                </button>
+                <button
+                  type="button"
+                  aria-label={COPY.cutout.deleteItem}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    void onRemoveCutoutFromLibrary(item.id);
+                    showToast(COPY.cutout.deletedFromLibrary);
+                  }}
+                  className="absolute top-0.5 right-0.5 w-5 h-5 rounded-full bg-black/75 text-white opacity-0 group-hover:opacity-100 focus:opacity-100 flex items-center justify-center transition-opacity cursor-pointer"
+                >
+                  <X className="w-3 h-3" strokeWidth={2} aria-hidden="true" />
+                </button>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* Category Filter Pills */}
       <div className="grid grid-cols-4 gap-1.5">

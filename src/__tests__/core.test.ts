@@ -10,10 +10,13 @@ import {
 import { buildSmoothPolygonPoints } from '../engine/brushRenderer';
 import { computeContainAndCoverScales } from '../engine/CanvasEngine';
 import { hexToHsv, hsvToHex, normalizeHexInput } from '../engine/colorMath';
+import { computeCutoutUploadDimensions } from '../engine/cutoutProcessor';
 import { hasActiveAdjustments, interpolateRecipe } from '../engine/filterPipeline';
-import { measurePipBox } from '../engine/pipRenderer';
+import { getNextPipMask, measurePipBox } from '../engine/pipRenderer';
 import { snapNormalizedPosition, snapRotationAngle } from '../engine/snapGuides';
 import { measureStickerDimensions } from '../engine/stickerRenderer';
+import { mapCutoutErrorToZhMessage, mapServerErrorCode } from '../services/photoStudioApi';
+import { CutoutLibraryStore, MAX_SAVED_CUTOUTS } from '../storage/cutoutLibraryStore';
 import { FILTER_REGISTRY, getFilterDefinition } from '../registries/filters';
 import { FONT_REGISTRY } from '../registries/fonts';
 import {
@@ -179,8 +182,11 @@ describe('Phase 2: Sticker Registry, PiP Masks & Smooth Brush Engine', () => {
     };
     expect(measurePipBox({ ...basePip, mask: 'circle' })).toEqual({ width: 360, height: 360 });
     expect(measurePipBox({ ...basePip, mask: 'heart' })).toEqual({ width: 360, height: 360 });
+    expect(measurePipBox({ ...basePip, mask: 'square' })).toEqual({ width: 360, height: 360 });
+    expect(measurePipBox({ ...basePip, mask: 'star' })).toEqual({ width: 360, height: 360 });
     expect(measurePipBox({ ...basePip, mask: 'polaroid' })).toEqual({ width: 360, height: 440 });
     expect(measurePipBox({ ...basePip, mask: 'rounded' }).width).toBe(380);
+    expect(measurePipBox({ ...basePip, mask: 'rect' }).width).toBe(380);
   });
 
   it('generates smooth perfect-freehand stroke polygons for all 4 brush modes', () => {
@@ -224,6 +230,15 @@ describe('Phase 2: Unified Layer Management, Undo/Redo & StorageAdapter', () => 
       stkId,
       pipId,
     ]);
+
+    // Tap-to-cycle PiP photo shape loops through all 7 shapes cleanly
+    expect(store.cyclePipMask(pipId)).toBe('rect');
+    expect(store.cyclePipMask(pipId)).toBe('square');
+    expect(store.cyclePipMask(pipId)).toBe('circle');
+    expect(store.cyclePipMask(pipId)).toBe('heart');
+    expect(store.cyclePipMask(pipId)).toBe('star');
+    expect(store.cyclePipMask(pipId)).toBe('polaroid');
+    expect(store.cyclePipMask(pipId)).toBe('rounded');
 
     // Move text layer up by one slot
     store.moveLayerOrder(txtId, 'text', 'up');
@@ -316,5 +331,116 @@ describe('Phase 2: Unified Layer Management, Undo/Redo & StorageAdapter', () => 
       const hsv = hexToHsv(hex);
       expect(hsvToHex(hsv.h, hsv.s, hsv.v)).toBe(hex);
     }
+  });
+});
+
+describe('Phase 3: AI Cutout Preprocessing, API Mapping, Store & Personal Cutout Library', () => {
+  beforeEach(() => {
+    useEditorStore.setState({
+      doc: INITIAL_DOCUMENT,
+      selectedLayer: null,
+      selectedTextId: null,
+      editingTextId: null,
+      cutoutModalSession: null,
+      cutoutQuota: null,
+      cutoutLibrary: [],
+    });
+    useEditorStore.temporal.getState().clear();
+  });
+
+  it('downscales oversized photos to <= 1600px long edge while preserving small images', () => {
+    expect(computeCutoutUploadDimensions(4032, 3024)).toEqual({ width: 1600, height: 1200 });
+    expect(computeCutoutUploadDimensions(3024, 4032)).toEqual({ width: 1200, height: 1600 });
+    expect(computeCutoutUploadDimensions(1200, 900)).toEqual({ width: 1200, height: 900 });
+  });
+
+  it('scales transparent cutouts naturally to ~50% width and keeps cutout silhouette locked from shape cycling', () => {
+    const cutoutBox = measurePipBox({
+      id: 'c1',
+      src: 'data:image/png;base64,',
+      width: 800,
+      height: 1000,
+      x: 0.5,
+      y: 0.5,
+      scale: 1,
+      angle: 0,
+      mask: 'cutout',
+      shadow: true,
+      border: false,
+      caption: '',
+      visible: true,
+      locked: false,
+    });
+    expect(cutoutBox).toEqual({ width: 432, height: 540 });
+    expect(getNextPipMask('cutout')).toBe('cutout');
+  });
+
+  it('supports adding cutouts and replacing placed photos with cutouts cleanly under Undo/Redo', () => {
+    const store = useEditorStore.getState();
+    store.startBlankCanvas();
+
+    const pipId = store.addPipLayer({ src: 'data:image/jpeg;base64,orig', width: 800, height: 600 });
+    expect(useEditorStore.getState().doc.pipLayers[0].mask).toBe('rounded');
+
+    store.replacePipWithCutout(pipId, {
+      src: 'data:image/png;base64,cutout',
+      width: 820,
+      height: 620,
+    });
+    expect(useEditorStore.getState().doc.pipLayers[0].mask).toBe('cutout');
+    expect(useEditorStore.getState().doc.pipLayers[0].border).toBe(false);
+
+    // Undo cleanly reverts to the original placed photo
+    useEditorStore.temporal.getState().undo();
+    expect(useEditorStore.getState().doc.pipLayers[0].mask).toBe('rounded');
+    expect(useEditorStore.getState().doc.pipLayers[0].src).toBe('data:image/jpeg;base64,orig');
+
+    // Direct addCutoutLayer places transparent cutout into unified layerOrder
+    const cutoutId = store.addCutoutLayer({
+      src: 'data:image/png;base64,direct',
+      width: 600,
+      height: 600,
+    });
+    expect(useEditorStore.getState().doc.layerOrder.some((r) => r.id === cutoutId)).toBe(true);
+    expect(
+      useEditorStore.getState().doc.pipLayers.find((p) => p.id === cutoutId)?.mask,
+    ).toBe('cutout');
+  });
+
+  it('maps server error statuses and codes to friendly Traditional Chinese copy', () => {
+    expect(mapServerErrorCode(429, 'RATE_LIMITED')).toBe('RATE_LIMITED');
+    expect(mapServerErrorCode(503, 'QUOTA_EXCEEDED')).toBe('QUOTA_EXCEEDED');
+    expect(mapServerErrorCode(413)).toBe('PAYLOAD_TOO_LARGE');
+    expect(mapServerErrorCode(400)).toBe('INVALID_IMAGE');
+    expect(mapCutoutErrorToZhMessage('RATE_LIMITED')).toContain('明天 00:00');
+    expect(mapCutoutErrorToZhMessage('QUOTA_EXCEEDED')).toContain('總額度');
+    expect(mapCutoutErrorToZhMessage('TIMEOUT')).toContain('未扣次數');
+  });
+
+  it('persists, sorts newest-first, deletes, and caps personal cutout library at 30 items', async () => {
+    const lib = new CutoutLibraryStore();
+    const dummyBlob = new Blob([new Uint8Array([1, 2, 3])], { type: 'image/png' });
+
+    for (let i = 1; i <= MAX_SAVED_CUTOUTS + 3; i++) {
+      await lib.saveCutout({
+        id: `cut_${i}`,
+        createdAt: 1000 + i,
+        pngBlob: dummyBlob,
+        outlinedBlob: dummyBlob,
+        width: 400,
+        height: 400,
+        outlineEnabled: true,
+        outlineWidth: 8,
+        outlineColor: '#FFFFFF',
+      });
+    }
+
+    const listed = await lib.listCutouts();
+    expect(listed.length).toBe(MAX_SAVED_CUTOUTS);
+    expect(listed[0].id).toBe(`cut_${MAX_SAVED_CUTOUTS + 3}`);
+    expect(listed.some((item) => item.id === 'cut_1')).toBe(false);
+
+    await lib.deleteCutout(listed[0].id);
+    expect((await lib.listCutouts()).length).toBe(MAX_SAVED_CUTOUTS - 1);
   });
 });

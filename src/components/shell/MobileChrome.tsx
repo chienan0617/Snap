@@ -3,6 +3,7 @@ import {
   Download,
   FolderClock,
   Home,
+  ImagePlus,
   Layers,
   Palette,
   Pencil,
@@ -26,6 +27,7 @@ const ICON_MAP: Record<ToolDefinition['iconName'], LucideIcon> = {
   Crop,
   Palette,
   Type,
+  ImagePlus,
   Sticker,
   PenTool,
   SlidersHorizontal,
@@ -35,6 +37,8 @@ const ICON_MAP: Record<ToolDefinition['iconName'], LucideIcon> = {
 interface MobileChromeProps {
   onRequestUpload: () => void;
   onRequestPipUpload: () => void;
+  onRequestCutoutUpload: () => void;
+  onRemoveCutoutFromLibrary: (id: string) => Promise<void>;
   onGoHome: () => Promise<void>;
   onSaveNow: () => Promise<void>;
 }
@@ -42,6 +46,8 @@ interface MobileChromeProps {
 export function MobileChrome({
   onRequestUpload,
   onRequestPipUpload,
+  onRequestCutoutUpload,
+  onRemoveCutoutFromLibrary,
   onGoHome,
   onSaveNow,
 }: MobileChromeProps) {
@@ -152,11 +158,11 @@ export function MobileChrome({
         </div>
       </header>
 
-      {/* Right-edge circular frosted tool dock */}
+      {/* Right-edge circular frosted tool dock (no parent transform so backdrop-filter blurs the photo) */}
       {hasCanvas && !draggingLayerOnMobile && (
         <nav
           aria-label="行動版創作工具列"
-          className="fixed right-3 top-1/2 -translate-y-1/2 z-30 flex flex-col items-center gap-2"
+          className="pointer-events-none fixed right-3 inset-y-0 z-30 flex flex-col items-center justify-center gap-1.5"
         >
           {TOOL_REGISTRY.map((tool) => {
             const Icon = ICON_MAP[tool.iconName];
@@ -183,6 +189,12 @@ export function MobileChrome({
                     return;
                   }
 
+                  // Dedicated Add Photo (PiP): opens file picker immediately if none added yet
+                  if (tool.id === 'pip' && useEditorStore.getState().doc.pipLayers.length === 0) {
+                    onRequestPipUpload();
+                    return;
+                  }
+
                   if (mobileSheetOpen && activeTool === tool.id) {
                     setMobileSheetOpen(false);
                     if (tool.id === 'draw') setActiveTool('photo', false);
@@ -190,11 +202,11 @@ export function MobileChrome({
                     setActiveTool(tool.id, true);
                   }
                 }}
-                className={`w-11 h-11 rounded-full glass-bar flex items-center justify-center active:scale-95 transition-all cursor-pointer ${
+                className={`pointer-events-auto w-10 h-10 sm:w-11 sm:h-11 rounded-full glass-bar flex items-center justify-center active:scale-95 transition-all cursor-pointer ${
                   isActive ? 'glass-capsule-active text-white' : 'text-[#F4F5F7]'
                 }`}
               >
-                <Icon className="w-[19px] h-[19px]" strokeWidth={1.75} aria-hidden="true" />
+                <Icon className="w-[18px] h-[18px]" strokeWidth={1.75} aria-hidden="true" />
               </button>
             );
           })}
@@ -203,11 +215,11 @@ export function MobileChrome({
 
       {/* Single minimal floating Edit pill when a text layer is selected on canvas */}
       {hasCanvas && !mobileSheetOpen && !draggingLayerOnMobile && selectedTextId && (
-        <div className="fixed bottom-3 safe-bottom left-1/2 -translate-x-1/2 z-30 animate-sheet-up">
+        <div className="pointer-events-none fixed inset-x-0 bottom-3 safe-bottom z-30 flex justify-center animate-sheet-up">
           <button
             type="button"
             onClick={() => setEditingTextId(selectedTextId)}
-            className="min-h-[40px] px-4 rounded-full glass-bar text-xs font-medium text-white flex items-center gap-1.5 cursor-pointer"
+            className="pointer-events-auto min-h-[40px] px-4 rounded-full glass-bar text-xs font-medium text-white flex items-center gap-1.5 cursor-pointer"
           >
             <Pencil className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />
             <span>{COPY.text.editText}</span>
@@ -220,6 +232,8 @@ export function MobileChrome({
         <MobileToolHud
           onRequestUpload={onRequestUpload}
           onRequestPipUpload={onRequestPipUpload}
+          onRequestCutoutUpload={onRequestCutoutUpload}
+          onRemoveCutoutFromLibrary={onRemoveCutoutFromLibrary}
         />
       )}
     </>

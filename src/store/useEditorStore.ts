@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { temporal } from 'zundo';
+import { getNextPipMask } from '../engine/pipRenderer';
 import { getStickerDefinition } from '../registries/stickers';
 import { DEFAULT_ADJUSTMENTS } from '../storage/idbStorageAdapter';
 import type {
@@ -16,6 +17,7 @@ import type {
   LayerRef,
   PhotoTransform,
   PipLayerState,
+  PipMaskShape,
   SnapGuideState,
   StickerKind,
   StickerLayerState,
@@ -24,6 +26,7 @@ import type {
   ToneAdjustments,
   ToolId,
 } from '../types/editor';
+import type { CutoutLibraryItem, CutoutModalSession, CutoutQuota } from '../types/cutout';
 import type { DraftMetadata } from '../types/storage';
 
 export const DEFAULT_PALETTE: ExtractedPalette = {
@@ -107,6 +110,11 @@ export interface EditorStoreState {
   hoveringMobileTrash: boolean;
   toast: ToastNotice | null;
 
+  // Phase 3 AI Cutout ephemeral state (excluded from Undo/Redo)
+  cutoutQuota: CutoutQuota | null;
+  cutoutLibrary: CutoutLibraryItem[];
+  cutoutModalSession: CutoutModalSession | null;
+
   // Draft platform metadata (excluded from Undo/Redo)
   activeDraftId: string | null;
   activeDraftTitle: string;
@@ -147,9 +155,12 @@ export interface EditorStoreState {
   duplicateStickerLayer: (id: string) => string | null;
   centerStickerLayer: (id: string) => void;
 
-  // PiP foreground photo actions
+  // PiP foreground photo & AI cutout actions
   addPipLayer: (payload: { src: string; width: number; height: number }) => string;
+  addCutoutLayer: (payload: { src: string; width: number; height: number }) => string;
+  replacePipWithCutout: (id: string, payload: { src: string; width: number; height: number }) => void;
   updatePipLayer: (id: string, patch: Partial<PipLayerState>) => void;
+  cyclePipMask: (id: string) => PipMaskShape | null;
   deletePipLayer: (id: string) => void;
   duplicatePipLayer: (id: string) => string | null;
   centerPipLayer: (id: string) => void;
@@ -196,6 +207,10 @@ export interface EditorStoreState {
   setMobileTrashState: (dragging: boolean, hovering: boolean) => void;
   showToast: (message: string, tone?: ToastNotice['tone']) => void;
   clearToast: () => void;
+  setCutoutQuota: (quota: CutoutQuota | null) => void;
+  setCutoutLibrary: (items: CutoutLibraryItem[]) => void;
+  openCutoutModal: (sourceBlob: Blob, replacePipId?: string | null) => void;
+  closeCutoutModal: () => void;
 }
 
 let toastSeq = 1;
@@ -242,6 +257,10 @@ export const useEditorStore = create<EditorStoreState>()(
       draggingLayerOnMobile: false,
       hoveringMobileTrash: false,
       toast: null,
+
+      cutoutQuota: null,
+      cutoutLibrary: [],
+      cutoutModalSession: null,
 
       activeDraftId: null,
       activeDraftTitle: '未命名作品',
@@ -682,12 +701,70 @@ export const useEditorStore = create<EditorStoreState>()(
             pipLayers: [...state.doc.pipLayers, newPip],
             layerOrder: [...state.doc.layerOrder, { id, kind: 'pip' }],
           },
-          activeTool: 'sticker',
+          activeTool: 'pip',
+          desktopInspectorOpen: true,
           selectedLayer: { id, kind: 'pip' },
           selectedTextId: null,
         }));
 
         return id;
+      },
+
+      addCutoutLayer: ({ src, width, height }) => {
+        const id = nextId('pip');
+        const existingCount = get().doc.pipLayers.length;
+        const offsetStep = (existingCount % 4) * 0.035;
+        const newCutout: PipLayerState = {
+          id,
+          src,
+          width,
+          height,
+          x: 0.5,
+          y: Math.min(0.8, 0.5 + offsetStep),
+          scale: 1,
+          angle: 0,
+          mask: 'cutout',
+          shadow: true,
+          border: false,
+          caption: '',
+          visible: true,
+          locked: false,
+        };
+
+        set((state) => ({
+          doc: {
+            ...state.doc,
+            pipLayers: [...state.doc.pipLayers, newCutout],
+            layerOrder: [...state.doc.layerOrder, { id, kind: 'pip' }],
+          },
+          activeTool: 'pip',
+          selectedLayer: { id, kind: 'pip' },
+          selectedTextId: null,
+        }));
+
+        return id;
+      },
+
+      replacePipWithCutout: (id, { src, width, height }) => {
+        set((state) => ({
+          doc: {
+            ...state.doc,
+            pipLayers: state.doc.pipLayers.map((layer) =>
+              layer.id === id
+                ? {
+                    ...layer,
+                    src,
+                    width,
+                    height,
+                    mask: 'cutout',
+                    border: false,
+                  }
+                : layer,
+            ),
+          },
+          activeTool: 'pip',
+          selectedLayer: { id, kind: 'pip' },
+        }));
       },
 
       updatePipLayer: (id, patch) => {
@@ -699,6 +776,21 @@ export const useEditorStore = create<EditorStoreState>()(
             ),
           },
         }));
+      },
+
+      cyclePipMask: (id) => {
+        const current = get().doc.pipLayers.find((layer) => layer.id === id);
+        if (!current) return null;
+        const nextMask = getNextPipMask(current.mask);
+        set((state) => ({
+          doc: {
+            ...state.doc,
+            pipLayers: state.doc.pipLayers.map((layer) =>
+              layer.id === id ? { ...layer, mask: nextMask } : layer,
+            ),
+          },
+        }));
+        return nextMask;
       },
 
       deletePipLayer: (id) => {
@@ -1011,6 +1103,18 @@ export const useEditorStore = create<EditorStoreState>()(
       },
 
       clearToast: () => set({ toast: null }),
+
+      setCutoutQuota: (quota) => set({ cutoutQuota: quota }),
+
+      setCutoutLibrary: (items) => set({ cutoutLibrary: items }),
+
+      openCutoutModal: (sourceBlob, replacePipId = null) =>
+        set({
+          cutoutModalSession: { sourceBlob, replacePipId },
+          eyedropperTarget: null,
+        }),
+
+      closeCutoutModal: () => set({ cutoutModalSession: null }),
     }),
     {
       limit: 40,

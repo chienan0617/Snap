@@ -6,7 +6,15 @@ export type TextStyleVariant = 'plain' | 'solid' | 'glass' | 'neon';
 
 export type TextAlign = 'left' | 'center' | 'right';
 
-export type ToolId = 'photo' | 'background' | 'text' | 'sticker' | 'draw' | 'filter' | 'layers';
+export type ToolId =
+  | 'photo'
+  | 'background'
+  | 'text'
+  | 'pip'
+  | 'sticker'
+  | 'draw'
+  | 'filter'
+  | 'layers';
 
 export type EyedropperTarget =
   | 'text-color'
@@ -31,7 +39,17 @@ export type StickerKind =
 
 export type StickerTheme = 'glass' | 'light' | 'dark' | 'gradient';
 
-export type PipMaskShape = 'rounded' | 'circle' | 'heart' | 'polaroid';
+export const PIP_MASK_ORDER = [
+  'rounded',
+  'rect',
+  'square',
+  'circle',
+  'heart',
+  'star',
+  'polaroid',
+] as const;
+
+export type PipMaskShape = (typeof PIP_MASK_ORDER)[number] | 'cutout';
 
 export type BrushMode = 'marker' | 'highlighter' | 'neon' | 'eraser';
 

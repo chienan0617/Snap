@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, type ChangeEvent } from 'react';
 import { COPY } from '../../constants/copy.zh-TW';
 import { loadPhotoFile } from '../../engine/imageLoader';
 import { useAutoSaveDrafts } from '../../hooks/useAutoSaveDrafts';
+import { useCutoutLibrary } from '../../hooks/useCutoutLibrary';
 import { useIsMobile } from '../../hooks/useIsMobile';
 import { useKeyboardShortcuts } from '../../hooks/useKeyboardShortcuts';
 import { idbStorageAdapter } from '../../storage/idbStorageAdapter';
@@ -10,6 +11,7 @@ import { CanvasViewport } from '../canvas/CanvasViewport';
 import { EmptyUploadStage } from '../canvas/EmptyUploadStage';
 import { ImeTextOverlay } from '../canvas/ImeTextOverlay';
 import { MobileTrashZone } from '../canvas/MobileTrashZone';
+import { CutoutModal } from '../cutout/CutoutModal';
 import { DraftsModal } from '../drafts/DraftsModal';
 import { ExportModal } from '../export/ExportModal';
 import { DesktopInspector } from './DesktopInspector';
@@ -26,6 +28,7 @@ export function StudioShell() {
 
   const importPhoto = useEditorStore((s) => s.importPhoto);
   const addPipLayer = useEditorStore((s) => s.addPipLayer);
+  const openCutoutModal = useEditorStore((s) => s.openCutoutModal);
   const startBlankCanvas = useEditorStore((s) => s.startBlankCanvas);
   const createNewEmptyStudio = useEditorStore((s) => s.createNewEmptyStudio);
   const showToast = useEditorStore((s) => s.showToast);
@@ -33,6 +36,7 @@ export function StudioShell() {
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const pipInputRef = useRef<HTMLInputElement | null>(null);
+  const cutoutInputRef = useRef<HTMLInputElement | null>(null);
   const thumbnailCaptureRef = useRef<(() => string | null) | null>(null);
 
   const captureThumbnail = useCallback(() => {
@@ -40,6 +44,7 @@ export function StudioShell() {
   }, []);
 
   const { saveCurrentNow, saveCurrentSilent } = useAutoSaveDrafts({ captureThumbnail });
+  const { saveCutoutToLibrary, removeCutoutFromLibrary, refreshQuota } = useCutoutLibrary();
 
   const handleGoHome = useCallback(async () => {
     const state = useEditorStore.getState();
@@ -79,12 +84,15 @@ export function StudioShell() {
       try {
         const loaded = await loadPhotoFile(file);
         addPipLayer({ src: loaded.src, width: loaded.width, height: loaded.height });
+        if (isMobile) {
+          useEditorStore.getState().setActiveTool('pip', true);
+        }
         showToast(COPY.toasts.pipAdded, 'success');
       } catch {
         showToast(COPY.emptyStage.invalidFile, 'error');
       }
     },
-    [addPipLayer, showToast],
+    [addPipLayer, isMobile, showToast],
   );
 
   useKeyboardShortcuts({
@@ -108,6 +116,10 @@ export function StudioShell() {
     pipInputRef.current?.click();
   }, []);
 
+  const triggerCutoutPicker = useCallback(() => {
+    cutoutInputRef.current?.click();
+  }, []);
+
   const handleFileInputChange = (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file) void handlePhotoFile(file);
@@ -117,6 +129,14 @@ export function StudioShell() {
   const handlePipInputChange = (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file) void handlePipFile(file);
+    e.target.value = '';
+  };
+
+  const handleCutoutInputChange = (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      openCutoutModal(file, null);
+    }
     e.target.value = '';
   };
 
@@ -140,6 +160,16 @@ export function StudioShell() {
         onChange={handlePipInputChange}
         className="sr-only"
         aria-label={COPY.sticker.addPipButton}
+      />
+
+      {/* Hidden AI cutout photo input */}
+      <input
+        ref={cutoutInputRef}
+        type="file"
+        accept="image/jpeg,image/png,image/webp,image/heic,image/avif,image/*"
+        onChange={handleCutoutInputChange}
+        className="sr-only"
+        aria-label={COPY.cutout.buttonLabel}
       />
 
       {/* Signature Visual Move: Photo-reactive subtle ambient darkroom glow */}
@@ -189,6 +219,8 @@ export function StudioShell() {
             <DesktopInspector
               onRequestUpload={triggerFilePicker}
               onRequestPipUpload={triggerPipPicker}
+              onRequestCutoutUpload={triggerCutoutPicker}
+              onRemoveCutoutFromLibrary={removeCutoutFromLibrary}
             />
           </div>
         </div>
@@ -216,6 +248,8 @@ export function StudioShell() {
           <MobileChrome
             onRequestUpload={triggerFilePicker}
             onRequestPipUpload={triggerPipPicker}
+            onRequestCutoutUpload={triggerCutoutPicker}
+            onRemoveCutoutFromLibrary={removeCutoutFromLibrary}
             onGoHome={handleGoHome}
             onSaveNow={saveCurrentNow}
           />
@@ -225,6 +259,12 @@ export function StudioShell() {
 
       {/* Unified Traditional Chinese IME Text Editor Overlay */}
       <ImeTextOverlay isMobile={isMobile} />
+
+      {/* Phase 3 AI Background Removal Preview Modal */}
+      <CutoutModal
+        onSaveToLibrary={saveCutoutToLibrary}
+        onRefreshQuota={refreshQuota}
+      />
 
       {/* Export Modal with live watermarked preview */}
       <ExportModal />

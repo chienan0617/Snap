@@ -1,5 +1,6 @@
 import {
   Crop,
+  ImagePlus,
   Layers,
   Palette,
   PenTool,
@@ -15,6 +16,7 @@ const ICON_MAP: Record<ToolDefinition['iconName'], LucideIcon> = {
   Crop,
   Palette,
   Type,
+  ImagePlus,
   Sticker,
   PenTool,
   SlidersHorizontal,

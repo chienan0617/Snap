@@ -2,10 +2,10 @@ import { Canvas, FabricImage, Rect, type TOriginX, type TOriginY } from 'fabric'
 import { resolveLogicalCanvasSize } from '../registries/ratios';
 import { drawCanvasBackground } from './backgroundRenderer';
 import { renderBrushLayerCanvas } from './brushRenderer';
-import { renderFilteredImageCanvas } from './filterPipeline';
+import { hasActiveAdjustments, renderFilteredImageCanvas } from './filterPipeline';
 import { getCachedImage } from './imageLoader';
 import { rgbToHex } from './paletteExtractor';
-import { StyledPipObject } from './pipRenderer';
+import { StyledPipObject, type PipImageSource } from './pipRenderer';
 import { snapNormalizedPosition, snapRotationAngle } from './snapGuides';
 import { StyledStickerObject } from './stickerRenderer';
 import { StyledTextObject } from './textRenderer';
@@ -22,6 +22,7 @@ import type {
 export interface CanvasEngineCallbacks {
   onSelectLayer: (ref: LayerRef | null) => void;
   onEditText: (id: string) => void;
+  onTapPip: (id: string) => void;
   onCommitTextTransform: (
     id: string,
     patch: Pick<TextLayerState, 'x' | 'y' | 'scale' | 'angle'>,
@@ -76,6 +77,7 @@ export class CanvasEngine {
   private textObjects = new Map<string, StyledTextObject>();
   private stickerObjects = new Map<string, StyledStickerObject>();
   private pipObjects = new Map<string, StyledPipObject>();
+  private filteredPipCache = new Map<string, { key: string; canvas: HTMLCanvasElement }>();
 
   private sourceImage: HTMLImageElement | null = null;
   private lastPhotoKey = '';
@@ -87,6 +89,13 @@ export class CanvasEngine {
   private isMobileViewport = false;
   private lastTappedTextId: string | null = null;
   private lastTapTime = 0;
+  private pipTapCandidate: {
+    id: string;
+    clientX: number;
+    clientY: number;
+    downAt: number;
+    moved: boolean;
+  } | null = null;
   private pinchSession: {
     targetKind: 'photo' | 'text' | 'sticker' | 'pip';
     targetId: string | null;
@@ -355,17 +364,44 @@ export class CanvasEngine {
         if (!pipIds.has(id)) {
           this.canvas.remove(obj);
           this.pipObjects.delete(id);
+          this.filteredPipCache.delete(id);
         }
       }
+      const pipNeedsGrading =
+        !comparingOriginal &&
+        (doc.filter.filterId !== 'original' || hasActiveAdjustments(doc.adjustments));
+      const pipFilterSuffix = pipNeedsGrading
+        ? `${doc.filter.filterId}|${doc.filter.intensity}|${JSON.stringify(doc.adjustments)}`
+        : 'RAW';
+
       for (const pip of doc.pipLayers) {
-        const pipImg = getCachedImage(pip.src);
+        const rawPipImg = getCachedImage(pip.src);
+        let pipSource: PipImageSource | null = rawPipImg;
+        if (rawPipImg && pipNeedsGrading) {
+          const cacheKey = `${pip.src}|${pipFilterSuffix}`;
+          const cached = this.filteredPipCache.get(pip.id);
+          if (cached && cached.key === cacheKey) {
+            pipSource = cached.canvas;
+          } else {
+            const graded = renderFilteredImageCanvas(
+              rawPipImg,
+              doc.filter.filterId,
+              doc.filter.intensity,
+              840,
+              doc.adjustments,
+            );
+            this.filteredPipCache.set(pip.id, { key: cacheKey, canvas: graded });
+            pipSource = graded;
+          }
+        }
+
         let obj = this.pipObjects.get(pip.id);
         if (!obj) {
-          obj = new StyledPipObject(pip, width, height, pipImg);
+          obj = new StyledPipObject(pip, width, height, pipSource);
           this.pipObjects.set(pip.id, obj);
           this.canvas.add(obj);
         } else {
-          obj.syncPip(pip, width, height, pipImg);
+          obj.syncPip(pip, width, height, pipSource);
         }
       }
 
@@ -499,6 +535,14 @@ export class CanvasEngine {
     }
 
     if (!targetObj) return false;
+    if (this.pipTapCandidate) {
+      this.pipTapCandidate.moved = true;
+    }
+
+    // Immediately abort any in-flight Fabric 1-finger drag so Fabric never fights our 2-finger pinch
+    this.canvas._currentTransform = null;
+    this.canvas.skipTargetFind = true;
+    this.callbacks.onMobileLayerDragState(false, false);
 
     this.pinchSession = {
       targetKind,
@@ -538,23 +582,32 @@ export class CanvasEngine {
     const midY = (y1 + y2) / 2;
 
     const scaleRatio = dist / s.startDist;
-    const nextScale = Math.max(0.15, Math.min(8, s.startScale * scaleRatio));
+    let minScale = 0.25;
+    let maxScale = 4;
+    if (s.targetKind === 'photo' && this.photoObj) {
+      const { containScale } = computeContainAndCoverScales(
+        this.photoObj.width || 1,
+        this.photoObj.height || 1,
+        this.logicalWidth,
+        this.logicalHeight,
+      );
+      minScale = Math.max(0.05, containScale * 0.3);
+      maxScale = Math.max(minScale + 0.1, containScale * 5);
+    }
+    const nextScale = Math.max(minScale, Math.min(maxScale, s.startScale * scaleRatio));
 
+    // Smooth continuous angle (snap gently only to exact 0/90/180/270 cardinal angles)
     const rawAngle = s.startAngle + (gestureAngle - s.startGestureAngle);
     const { angle: snappedAngle, snapped } = snapRotationAngle(rawAngle);
 
+    // Continuous pan without magnetic center-pop jitter during active pinch
     const invZoom = 1 / Math.max(0.05, this.displayScale);
-    const rawLeft = s.startLeft + (midX - s.startMidX) * invZoom;
-    const rawTop = s.startTop + (midY - s.startMidY) * invZoom;
-    const snappedPos = snapNormalizedPosition(
-      rawLeft / this.logicalWidth,
-      rawTop / this.logicalHeight,
-      snappedAngle,
-    );
+    const nextLeft = s.startLeft + (midX - s.startMidX) * invZoom;
+    const nextTop = s.startTop + (midY - s.startMidY) * invZoom;
 
     targetObj.set({
-      left: snappedPos.x * this.logicalWidth,
-      top: snappedPos.y * this.logicalHeight,
+      left: nextLeft,
+      top: nextTop,
       scaleX: nextScale,
       scaleY: nextScale,
       angle: snappedAngle,
@@ -563,7 +616,9 @@ export class CanvasEngine {
     this.canvas.requestRenderAll();
 
     this.callbacks.onSnapGuidesChange({
-      ...snappedPos.guides,
+      verticalCenter: false,
+      horizontalCenter: false,
+      safeBoundsWarning: false,
       snappedAngle: snapped,
     });
   }
@@ -572,6 +627,8 @@ export class CanvasEngine {
     const s = this.pinchSession;
     if (!s) return;
     this.pinchSession = null;
+    this.canvas._currentTransform = null;
+    this.canvas.skipTargetFind = this.eyedropperEnabled || this.drawingModeEnabled;
     this.callbacks.onSnapGuidesChange(EMPTY_GUIDES);
 
     const targetObj =
@@ -650,26 +707,34 @@ export class CanvasEngine {
     return null;
   }
 
+  private extractClientPoint(e: Event | undefined): { x: number; y: number } {
+    if (!e) return { x: 0, y: 0 };
+    if ('touches' in e && (e as TouchEvent).touches.length > 0) {
+      const t = (e as TouchEvent).touches[0];
+      return { x: t.clientX, y: t.clientY };
+    }
+    if ('changedTouches' in e && (e as TouchEvent).changedTouches.length > 0) {
+      const t = (e as TouchEvent).changedTouches[0];
+      return { x: t.clientX, y: t.clientY };
+    }
+    if ('clientX' in e) {
+      const m = e as MouseEvent;
+      return { x: m.clientX, y: m.clientY };
+    }
+    return { x: 0, y: 0 };
+  }
+
   private isPointerOverTrashZone(e: Event | undefined): boolean {
     if (!e || !this.isMobileViewport) return false;
-    let clientY = 0;
-    if ('touches' in e && (e as TouchEvent).touches.length > 0) {
-      clientY = (e as TouchEvent).touches[0].clientY;
-    } else if ('changedTouches' in e && (e as TouchEvent).changedTouches.length > 0) {
-      clientY = (e as TouchEvent).changedTouches[0].clientY;
-    } else if ('clientY' in e) {
-      clientY = (e as MouseEvent).clientY;
-    }
+    const { y: clientY } = this.extractClientPoint(e);
     return clientY > window.innerHeight - 110;
   }
 
   private bindEvents(): void {
     this.canvas.on('mouse:down', (opt) => {
       if (this.eyedropperEnabled) {
-        const evt = opt.e as MouseEvent | TouchEvent;
-        const point =
-          'touches' in evt && evt.touches.length > 0 ? evt.touches[0] : (evt as MouseEvent);
-        const hex = this.sampleColorAtClientPoint(point.clientX, point.clientY);
+        const pt = this.extractClientPoint(opt.e);
+        const hex = this.sampleColorAtClientPoint(pt.x, pt.y);
         if (hex) this.callbacks.onPickColor(hex);
         return;
       }
@@ -677,6 +742,19 @@ export class CanvasEngine {
       if (this.drawingModeEnabled) return;
 
       const target = opt.target;
+      if (target instanceof StyledPipObject && !target.__corner && target.pipData.mask !== 'cutout') {
+        const pt = this.extractClientPoint(opt.e);
+        this.pipTapCandidate = {
+          id: target.layerId,
+          clientX: pt.x,
+          clientY: pt.y,
+          downAt: Date.now(),
+          moved: false,
+        };
+      } else {
+        this.pipTapCandidate = null;
+      }
+
       if (target instanceof StyledTextObject) {
         const now = Date.now();
         if (this.lastTappedTextId === target.layerId && now - this.lastTapTime < 340) {
@@ -688,6 +766,20 @@ export class CanvasEngine {
         this.lastTapTime = now;
       } else {
         this.lastTappedTextId = null;
+      }
+    });
+
+    this.canvas.on('mouse:up', (opt) => {
+      const candidate = this.pipTapCandidate;
+      this.pipTapCandidate = null;
+      if (!candidate || candidate.moved || this.eyedropperEnabled || this.drawingModeEnabled) {
+        return;
+      }
+      const pt = this.extractClientPoint(opt.e);
+      const dist = Math.hypot(pt.x - candidate.clientX, pt.y - candidate.clientY);
+      const elapsed = Date.now() - candidate.downAt;
+      if (dist < 6 && elapsed < 340) {
+        this.callbacks.onTapPip(candidate.id);
       }
     });
 
@@ -714,6 +806,8 @@ export class CanvasEngine {
     });
 
     this.canvas.on('object:moving', (opt) => {
+      if (this.pinchSession) return;
+      if (this.pipTapCandidate) this.pipTapCandidate.moved = true;
       const target = opt.target;
       if (!target) return;
 
@@ -733,7 +827,14 @@ export class CanvasEngine {
       }
     });
 
+    this.canvas.on('object:scaling', () => {
+      if (this.pinchSession) return;
+      if (this.pipTapCandidate) this.pipTapCandidate.moved = true;
+    });
+
     this.canvas.on('object:rotating', (opt) => {
+      if (this.pinchSession) return;
+      if (this.pipTapCandidate) this.pipTapCandidate.moved = true;
       const target = opt.target;
       if (!target) return;
       const { angle, snapped } = snapRotationAngle(target.angle ?? 0);
@@ -747,6 +848,7 @@ export class CanvasEngine {
     });
 
     this.canvas.on('object:modified', (opt) => {
+      if (this.pinchSession) return;
       this.callbacks.onSnapGuidesChange(EMPTY_GUIDES);
       const target = opt.target;
       if (!target) return;

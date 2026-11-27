@@ -34,6 +34,7 @@ export function CanvasViewport({
   const updateTextLayer = useEditorStore((s) => s.updateTextLayer);
   const updateStickerLayer = useEditorStore((s) => s.updateStickerLayer);
   const updatePipLayer = useEditorStore((s) => s.updatePipLayer);
+  const cyclePipMask = useEditorStore((s) => s.cyclePipMask);
   const deleteLayerByRef = useEditorStore((s) => s.deleteLayerByRef);
   const updatePhotoTransform = useEditorStore((s) => s.updatePhotoTransform);
   const setSnapGuides = useEditorStore((s) => s.setSnapGuides);
@@ -83,13 +84,21 @@ export function CanvasViewport({
         setSelectedLayer(ref);
         if (ref?.kind === 'text') {
           setActiveTool('text', false);
-        } else if (ref?.kind === 'sticker' || ref?.kind === 'pip') {
+        } else if (ref?.kind === 'pip') {
+          setActiveTool('pip', false);
+        } else if (ref?.kind === 'sticker') {
           setActiveTool('sticker', false);
         }
       },
       onEditText: (id) => {
         setSelectedLayer({ id, kind: 'text' });
         setEditingTextId(id);
+      },
+      onTapPip: (id) => {
+        const nextMask = cyclePipMask(id);
+        if (nextMask) {
+          showToast(`${COPY.toasts.pipMaskChanged}：${COPY.sticker.pipMasks[nextMask]}`);
+        }
       },
       onCommitTextTransform: (id, patch) => updateTextLayer(id, patch),
       onCommitStickerTransform: (id, patch) => updateStickerLayer(id, patch),
@@ -114,6 +123,7 @@ export function CanvasViewport({
     };
   }, [
     applyPickedColor,
+    cyclePipMask,
     deleteLayerByRef,
     setActiveTool,
     setEditingTextId,
@@ -128,55 +138,75 @@ export function CanvasViewport({
     updateTextLayer,
   ]);
 
-  // Native 2-finger pinch-to-zoom & twist-to-rotate for Text, Stickers, PiP, and Base Photo
+  // Capture-phase 2-finger pinch-to-zoom & twist-to-rotate (intercepts before Fabric so zero drag-fight jitter)
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
 
     let pinching = false;
+    let awaitingReleaseAll = false;
 
     const onTouchStart = (e: TouchEvent) => {
-      if (e.touches.length === 2 && engineRef.current) {
-        const t1 = e.touches[0];
-        const t2 = e.touches[1];
-        const started = engineRef.current.beginPinchGesture(
-          t1.clientX,
-          t1.clientY,
-          t2.clientX,
-          t2.clientY,
-          selectedLayerRef.current,
-        );
-        if (started) {
-          pinching = true;
-          e.preventDefault();
+      if (e.touches.length >= 2 && engineRef.current) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (!pinching) {
+          const t1 = e.touches[0];
+          const t2 = e.touches[1];
+          const started = engineRef.current.beginPinchGesture(
+            t1.clientX,
+            t1.clientY,
+            t2.clientX,
+            t2.clientY,
+            selectedLayerRef.current,
+          );
+          if (started) {
+            pinching = true;
+            awaitingReleaseAll = true;
+          }
         }
+      } else if (awaitingReleaseAll) {
+        e.preventDefault();
+        e.stopPropagation();
       }
     };
 
     const onTouchMove = (e: TouchEvent) => {
-      if (!pinching || e.touches.length !== 2 || !engineRef.current) return;
-      e.preventDefault();
-      const t1 = e.touches[0];
-      const t2 = e.touches[1];
-      engineRef.current.updatePinchGesture(t1.clientX, t1.clientY, t2.clientX, t2.clientY);
+      if (pinching && e.touches.length >= 2 && engineRef.current) {
+        e.preventDefault();
+        e.stopPropagation();
+        const t1 = e.touches[0];
+        const t2 = e.touches[1];
+        engineRef.current.updatePinchGesture(t1.clientX, t1.clientY, t2.clientX, t2.clientY);
+      } else if (awaitingReleaseAll) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
     };
 
     const onTouchEnd = (e: TouchEvent) => {
       if (pinching && e.touches.length < 2) {
+        e.preventDefault();
+        e.stopPropagation();
         pinching = false;
         engineRef.current?.endPinchGesture();
+      } else if (awaitingReleaseAll) {
+        e.stopPropagation();
+      }
+      if (e.touches.length === 0) {
+        awaitingReleaseAll = false;
       }
     };
 
-    container.addEventListener('touchstart', onTouchStart, { passive: false });
-    container.addEventListener('touchmove', onTouchMove, { passive: false });
-    container.addEventListener('touchend', onTouchEnd);
-    container.addEventListener('touchcancel', onTouchEnd);
+    container.addEventListener('touchstart', onTouchStart, { passive: false, capture: true });
+    container.addEventListener('touchmove', onTouchMove, { passive: false, capture: true });
+    container.addEventListener('touchend', onTouchEnd, { passive: false, capture: true });
+    container.addEventListener('touchcancel', onTouchEnd, { passive: false, capture: true });
     return () => {
-      container.removeEventListener('touchstart', onTouchStart);
-      container.removeEventListener('touchmove', onTouchMove);
-      container.removeEventListener('touchend', onTouchEnd);
-      container.removeEventListener('touchcancel', onTouchEnd);
+      container.removeEventListener('touchstart', onTouchStart, { capture: true });
+      container.removeEventListener('touchmove', onTouchMove, { capture: true });
+      container.removeEventListener('touchend', onTouchEnd, { capture: true });
+      container.removeEventListener('touchcancel', onTouchEnd, { capture: true });
     };
   }, []);
 
@@ -395,8 +425,10 @@ export function CanvasViewport({
     >
       {/* Compare original active badge */}
       {comparingOriginal && (
-        <div className="pointer-events-none absolute top-16 md:top-4 left-1/2 -translate-x-1/2 z-30 px-3.5 py-1.5 rounded-full glass-bar text-xs font-medium text-white animate-panel-in">
-          {COPY.filter.comparingBadge}
+        <div className="pointer-events-none absolute top-16 md:top-4 inset-x-0 z-30 flex justify-center">
+          <div className="px-3.5 py-1.5 rounded-full glass-bar text-xs font-medium text-white animate-panel-in">
+            {COPY.filter.comparingBadge}
+          </div>
         </div>
       )}
 
@@ -404,18 +436,20 @@ export function CanvasViewport({
       {eyedropperTarget && (
         <div
           role="status"
-          className="absolute top-16 md:top-4 left-1/2 -translate-x-1/2 z-30 flex items-center gap-2 px-4 py-2 rounded-full glass-bar text-xs font-medium text-[#F4F5F7] animate-panel-in"
+          className="pointer-events-none absolute top-16 md:top-4 inset-x-0 z-30 flex justify-center px-4"
         >
-          <Pipette className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} aria-hidden="true" />
-          <span className="whitespace-nowrap">{COPY.background.eyedropperActive}</span>
-          <button
-            type="button"
-            aria-label="取消滴管模式"
-            onClick={() => setEyedropperTarget(null)}
-            className="w-6 h-6 rounded-full hover:bg-white/15 flex items-center justify-center cursor-pointer"
-          >
-            <X className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />
-          </button>
+          <div className="pointer-events-auto flex items-center gap-2 px-4 py-2 rounded-full glass-bar text-xs font-medium text-[#F4F5F7] animate-panel-in">
+            <Pipette className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} aria-hidden="true" />
+            <span className="whitespace-nowrap">{COPY.background.eyedropperActive}</span>
+            <button
+              type="button"
+              aria-label="取消滴管模式"
+              onClick={() => setEyedropperTarget(null)}
+              className="w-6 h-6 rounded-full hover:bg-white/15 flex items-center justify-center cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />
+            </button>
+          </div>
         </div>
       )}
 
@@ -423,10 +457,12 @@ export function CanvasViewport({
       {isDrawingActive && (
         <div
           role="status"
-          className="absolute top-16 md:top-4 left-1/2 -translate-x-1/2 z-30 flex items-center gap-2 px-3.5 py-1.5 rounded-full glass-bar text-xs font-medium text-[#F4F5F7] max-w-[90vw] animate-panel-in"
+          className="pointer-events-none absolute top-16 md:top-4 inset-x-0 z-30 flex justify-center px-4"
         >
-          <PenTool className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} aria-hidden="true" />
-          <span className="truncate">{COPY.draw.banner}</span>
+          <div className="flex items-center gap-2 px-3.5 py-1.5 rounded-full glass-bar text-xs font-medium text-[#F4F5F7] max-w-[90vw] animate-panel-in">
+            <PenTool className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} aria-hidden="true" />
+            <span className="truncate">{COPY.draw.banner}</span>
+          </div>
         </div>
       )}
 
@@ -445,7 +481,7 @@ export function CanvasViewport({
           transform: `translate3d(${viewportPan.x}px, ${viewportPan.y}px, 0) scale(${viewportZoom})`,
           transition: panDragRef.current.active ? 'none' : 'transform 200ms var(--ease-obsidian)',
         }}
-        className="relative rounded-xl overflow-hidden studio-stage-shadow"
+        className="relative rounded-xl overflow-hidden studio-stage-shadow touch-none"
       >
         <canvas ref={canvasElRef} aria-label="CA Studio 影像創作畫布" />
 
@@ -479,10 +515,10 @@ export function CanvasViewport({
         </div>
       </div>
 
-      {/* Desktop zoom pill */}
+      {/* Desktop zoom pill (zero parent transform so backdrop-filter blurs cleanly) */}
       {!isMobile && (
-        <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-20 flex items-center gap-3">
-          <div className="flex items-center gap-1 px-2 py-1 rounded-full glass-bar">
+        <div className="pointer-events-none absolute bottom-4 inset-x-0 z-20 flex items-center justify-center gap-3">
+          <div className="pointer-events-auto flex items-center gap-1 px-2 py-1 rounded-full glass-bar">
             <button
               type="button"
               aria-label="縮小視角"

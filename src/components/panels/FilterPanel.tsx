@@ -27,7 +27,9 @@ interface FilterPanelProps {
 export function FilterPanel({ compact = false }: FilterPanelProps) {
   const filter = useEditorStore((s) => s.doc.filter);
   const adjustments = useEditorStore((s) => s.doc.adjustments);
-  const photoSrc = useEditorStore((s) => s.doc.photoSrc);
+  const basePhotoSrc = useEditorStore((s) => s.doc.photoSrc);
+  const firstPipSrc = useEditorStore((s) => s.doc.pipLayers[0]?.src ?? null);
+  const photoSrc = basePhotoSrc ?? firstPipSrc;
   const subTab = useEditorStore((s) => s.filterSubTab);
   const comparingOriginal = useEditorStore((s) => s.comparingOriginal);
   const setFilter = useEditorStore((s) => s.setFilter);

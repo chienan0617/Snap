@@ -11,9 +11,9 @@ import type { CanvasDocumentState, ExportFormat, ExportScale } from '../types/ed
 import { drawCanvasBackground } from './backgroundRenderer';
 import { renderBrushLayerCanvas } from './brushRenderer';
 import { computeContainAndCoverScales } from './CanvasEngine';
-import { renderFilteredImageCanvas } from './filterPipeline';
+import { hasActiveAdjustments, renderFilteredImageCanvas } from './filterPipeline';
 import { getCachedImage, loadImageElement } from './imageLoader';
-import { drawPipAtOrigin } from './pipRenderer';
+import { drawPipAtOrigin, type PipImageSource } from './pipRenderer';
 import { drawStickerAtOrigin } from './stickerRenderer';
 import { drawStyledTextAtOrigin } from './textRenderer';
 
@@ -202,11 +202,24 @@ export async function renderExportCanvas(
     } else if (ref.kind === 'pip') {
       const pip = pipById.get(ref.id);
       if (!pip || !pip.visible) continue;
+      const rawPipImg = pipImgMap.get(pip.id) ?? null;
+      const shouldGradePip =
+        rawPipImg !== null &&
+        (doc.filter.filterId !== 'original' || hasActiveAdjustments(doc.adjustments));
+      const pipSource: PipImageSource | null = shouldGradePip
+        ? renderFilteredImageCanvas(
+            rawPipImg,
+            doc.filter.filterId,
+            doc.filter.intensity,
+            Math.max(width, height) * 0.9,
+            doc.adjustments,
+          )
+        : rawPipImg;
       ctx.save();
       ctx.translate(pip.x * width, pip.y * height);
       ctx.rotate((pip.angle * Math.PI) / 180);
       ctx.scale(pip.scale, pip.scale);
-      drawPipAtOrigin(ctx, pip, pipImgMap.get(pip.id) ?? null, unitScale);
+      drawPipAtOrigin(ctx, pip, pipSource, unitScale);
       ctx.restore();
     }
   }

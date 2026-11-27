@@ -4,7 +4,15 @@ export interface ToolDefinition {
   id: ToolId;
   label: string;
   shortLabel: string;
-  iconName: 'Crop' | 'Palette' | 'Type' | 'Sticker' | 'PenTool' | 'SlidersHorizontal' | 'Layers';
+  iconName:
+    | 'Crop'
+    | 'Palette'
+    | 'Type'
+    | 'ImagePlus'
+    | 'Sticker'
+    | 'PenTool'
+    | 'SlidersHorizontal'
+    | 'Layers';
   shortcut?: string;
 }
 
@@ -31,31 +39,38 @@ export const TOOL_REGISTRY: readonly ToolDefinition[] = [
     shortcut: '3',
   },
   {
+    id: 'pip',
+    label: '新增照片',
+    shortLabel: '加圖',
+    iconName: 'ImagePlus',
+    shortcut: '4',
+  },
+  {
     id: 'sticker',
-    label: '貼圖與疊圖',
+    label: '質感貼圖',
     shortLabel: '貼圖',
     iconName: 'Sticker',
-    shortcut: '4',
+    shortcut: '5',
   },
   {
     id: 'draw',
     label: '平滑筆刷',
     shortLabel: '繪圖',
     iconName: 'PenTool',
-    shortcut: '5',
+    shortcut: '6',
   },
   {
     id: 'filter',
     label: '濾鏡與調色',
     shortLabel: '濾鏡',
     iconName: 'SlidersHorizontal',
-    shortcut: '6',
+    shortcut: '7',
   },
   {
     id: 'layers',
     label: '圖層管理',
     shortLabel: '圖層',
     iconName: 'Layers',
-    shortcut: '7',
+    shortcut: '8',
   },
 ] as const;
