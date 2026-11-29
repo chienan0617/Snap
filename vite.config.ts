@@ -14,6 +14,12 @@ export default defineConfig({
   root: realRoot,
   base: '/snap/',
   plugins: [react(), tailwindcss()],
+  worker: {
+    format: 'es',
+  },
+  optimizeDeps: {
+    exclude: ['@huggingface/transformers'],
+  },
   build: {
     target: 'es2020',
     rollupOptions: {

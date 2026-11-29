@@ -8,6 +8,7 @@ import {
   Calendar,
   Camera,
   Copy,
+  Crop,
   Crosshair,
   Eraser,
   Eye,
@@ -663,7 +664,7 @@ export function MobileToolHud({
         <div
           aria-hidden="true"
           onClick={closeTool}
-          className="fixed inset-0 z-[35] bg-black/40 animate-backdrop-in"
+          className="fixed inset-0 z-[35] bg-black/16 animate-backdrop-in"
         />
 
         <div
@@ -698,15 +699,34 @@ export function MobileToolHud({
             </button>
           </div>
 
-          {/* Primary Hero CTA: AI Background Removal */}
-          <button
-            type="button"
-            onClick={onRequestCutoutUpload}
-            className="w-full min-h-[46px] px-4 rounded-2xl btn-primary-ivory text-[13px] font-semibold flex items-center justify-center gap-2 shrink-0 cursor-pointer"
-          >
-            <Scissors className="w-4 h-4 shrink-0" strokeWidth={2} aria-hidden="true" />
-            <span>{COPY.cutout.createButton}</span>
-          </button>
+          {/* Primary Hero CTA + Crop From Current Photo */}
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={onRequestCutoutUpload}
+              className="flex-1 min-h-[46px] px-4 rounded-2xl btn-primary-ivory text-[13px] font-semibold flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <Scissors className="w-4 h-4 shrink-0" strokeWidth={2} aria-hidden="true" />
+              <span>{COPY.cutout.createButton}</span>
+            </button>
+
+            {doc.photoSrc && (
+              <button
+                type="button"
+                onClick={() => {
+                  const currentPhoto = doc.photoSrc;
+                  if (!currentPhoto) return;
+                  void dataUrlToBlob(currentPhoto)
+                    .then((blob) => openCutoutModal(blob, null))
+                    .catch(() => showToast(COPY.emptyStage.invalidFile, 'error'));
+                }}
+                className="shrink-0 min-h-[46px] px-3.5 rounded-2xl bg-white/[0.1] hover:bg-white/[0.16] border border-white/18 text-xs font-medium text-[#F4F5F7] flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <Crop className="w-3.5 h-3.5 shrink-0" strokeWidth={1.85} aria-hidden="true" />
+                <span>{COPY.cutout.fromCanvasButton}</span>
+              </button>
+            )}
+          </div>
 
           {/* Personal Reusable Cutout Stickers Gallery */}
           <div className="flex-1 min-h-0 flex flex-col gap-2">
@@ -802,7 +822,7 @@ export function MobileToolHud({
         <div
           aria-hidden="true"
           onClick={closeTool}
-          className="fixed inset-0 z-[35] bg-black/40 animate-backdrop-in"
+          className="fixed inset-0 z-[35] bg-black/16 animate-backdrop-in"
         />
         <input
           ref={coverInputRef}

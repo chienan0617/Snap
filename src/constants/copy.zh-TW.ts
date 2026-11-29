@@ -208,6 +208,7 @@ export const COPY = {
     title: 'AI 去背貼圖',
     buttonLabel: 'AI 去背',
     createButton: 'AI 去背製作貼圖',
+    fromCanvasButton: '從目前照片裁切',
     removeBgShort: '去背',
     myCutoutsTitle: '我的去背貼圖',
     emptyTitle: '尚未收藏任何去背貼圖',

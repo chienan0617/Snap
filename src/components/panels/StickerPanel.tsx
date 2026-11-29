@@ -1,5 +1,6 @@
-import { Scissors, Sticker, X } from 'lucide-react';
+import { Crop, Scissors, Sticker, X } from 'lucide-react';
 import { COPY } from '../../constants/copy.zh-TW';
+import { dataUrlToBlob } from '../../engine/cutoutProcessor';
 import { MAX_SAVED_CUTOUTS } from '../../storage/cutoutLibraryStore';
 import { useEditorStore } from '../../store/useEditorStore';
 
@@ -16,14 +17,16 @@ export function StickerPanel({
   onRequestCutoutUpload,
   onRemoveCutoutFromLibrary,
 }: StickerPanelProps) {
+  const photoSrc = useEditorStore((s) => s.doc.photoSrc);
   const cutoutLibrary = useEditorStore((s) => s.cutoutLibrary);
   const cutoutQuota = useEditorStore((s) => s.cutoutQuota);
   const addCutoutLayer = useEditorStore((s) => s.addCutoutLayer);
+  const openCutoutModal = useEditorStore((s) => s.openCutoutModal);
   const showToast = useEditorStore((s) => s.showToast);
 
   return (
     <div className="space-y-4">
-      {/* Primary AI Cutout CTA + Quiet Quota Pill */}
+      {/* Primary AI Cutout CTA + Optional Active Canvas Cutout + Quota Pill */}
       <div className="space-y-2">
         <button
           type="button"
@@ -38,6 +41,21 @@ export function StickerPanel({
           <Scissors className="w-4 h-4 shrink-0" strokeWidth={2} aria-hidden="true" />
           <span>{COPY.cutout.createButton}</span>
         </button>
+
+        {photoSrc && (
+          <button
+            type="button"
+            onClick={() => {
+              void dataUrlToBlob(photoSrc)
+                .then((blob) => openCutoutModal(blob, null))
+                .catch(() => showToast(COPY.emptyStage.invalidFile, 'error'));
+            }}
+            className="w-full min-h-[40px] px-4 rounded-xl glass-capsule text-xs font-medium text-[#F4F5F7] flex items-center justify-center gap-2 cursor-pointer"
+          >
+            <Crop className="w-3.5 h-3.5 shrink-0" strokeWidth={1.85} aria-hidden="true" />
+            <span>{COPY.cutout.fromCanvasButton}</span>
+          </button>
+        )}
 
         {cutoutQuota && (
           <div className="flex items-center justify-between px-3 py-2 rounded-xl bg-white/[0.06] border border-white/12 text-[11px]">

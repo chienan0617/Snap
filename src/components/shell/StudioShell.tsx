@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, type ChangeEvent } from 'react';
+import { Suspense, useCallback, useEffect, useRef, type ChangeEvent } from 'react';
+import { LazyStickerCutoutModal, type StickerResult } from '../../addons/sticker-cutout';
 import { COPY } from '../../constants/copy.zh-TW';
 import { loadPhotoFile } from '../../engine/imageLoader';
 import { useAutoSaveDrafts } from '../../hooks/useAutoSaveDrafts';
@@ -8,11 +9,11 @@ import { useKeyboardShortcuts } from '../../hooks/useKeyboardShortcuts';
 import { debugLogger, extractErrorInfo } from '../../services/debugLogger';
 import { idbStorageAdapter } from '../../storage/idbStorageAdapter';
 import { useEditorStore } from '../../store/useEditorStore';
+import type { SavedCutoutRecord } from '../../types/cutout';
 import { CanvasViewport } from '../canvas/CanvasViewport';
 import { EmptyUploadStage } from '../canvas/EmptyUploadStage';
 import { ImeTextOverlay } from '../canvas/ImeTextOverlay';
 import { MobileTrashZone } from '../canvas/MobileTrashZone';
-import { CutoutModal } from '../cutout/CutoutModal';
 import { DebugLogDrawer } from '../debug/DebugLogDrawer';
 import { DraftsModal } from '../drafts/DraftsModal';
 import { ExportModal } from '../export/ExportModal';
@@ -30,7 +31,13 @@ export function StudioShell() {
 
   const importPhoto = useEditorStore((s) => s.importPhoto);
   const addPipLayer = useEditorStore((s) => s.addPipLayer);
+  const addCutoutLayer = useEditorStore((s) => s.addCutoutLayer);
+  const replacePipWithCutout = useEditorStore((s) => s.replacePipWithCutout);
+  const cutoutModalSession = useEditorStore((s) => s.cutoutModalSession);
   const openCutoutModal = useEditorStore((s) => s.openCutoutModal);
+  const closeCutoutModal = useEditorStore((s) => s.closeCutoutModal);
+  const setCutoutQuota = useEditorStore((s) => s.setCutoutQuota);
+  const setMobileSheetOpen = useEditorStore((s) => s.setMobileSheetOpen);
   const startBlankCanvas = useEditorStore((s) => s.startBlankCanvas);
   const createNewEmptyStudio = useEditorStore((s) => s.createNewEmptyStudio);
   const setDebugDrawerOpen = useEditorStore((s) => s.setDebugDrawerOpen);
@@ -47,7 +54,83 @@ export function StudioShell() {
   }, []);
 
   const { saveCurrentNow, saveCurrentSilent } = useAutoSaveDrafts({ captureThumbnail });
-  const { saveCutoutToLibrary, removeCutoutFromLibrary, refreshQuota } = useCutoutLibrary();
+  const { saveCutoutToLibrary, removeCutoutFromLibrary } = useCutoutLibrary();
+
+  const buildSavedCutoutRecord = useCallback((result: StickerResult): SavedCutoutRecord => {
+    const outlineWidth = result.postProcessOptions?.outlineWidthPx ?? 8;
+    const outlineColor = result.postProcessOptions?.outlineColor ?? '#FFFFFF';
+    return {
+      id: `cut_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+      createdAt: Date.now(),
+      pngBlob: result.rawPngBlob ?? result.blob,
+      outlinedBlob: result.blob,
+      width: result.width,
+      height: result.height,
+      outlineEnabled: outlineWidth > 0,
+      outlineWidth,
+      outlineColor,
+    };
+  }, []);
+
+  const persistCutoutSafely = useCallback(
+    async (result: StickerResult) => {
+      try {
+        await saveCutoutToLibrary(buildSavedCutoutRecord(result));
+      } catch (err) {
+        const info = extractErrorInfo(err);
+        debugLogger.warn(
+          'storage.cutoutLibrary',
+          'saveCutout',
+          '去背貼圖存入本機貼圖庫失敗',
+          `${info.name}: ${info.message}`,
+        );
+      }
+    },
+    [buildSavedCutoutRecord, saveCutoutToLibrary],
+  );
+
+  const handleStickerCreated = useCallback(
+    async (result: StickerResult) => {
+      await persistCutoutSafely(result);
+      const session = useEditorStore.getState().cutoutModalSession;
+      if (session?.replacePipId) {
+        replacePipWithCutout(session.replacePipId, {
+          src: result.dataUrl,
+          width: result.width,
+          height: result.height,
+        });
+        showToast(COPY.cutout.replacedOnCanvas, 'success');
+      } else {
+        addCutoutLayer({
+          src: result.dataUrl,
+          width: result.width,
+          height: result.height,
+        });
+        showToast(COPY.cutout.addedToCanvas, 'success');
+      }
+      setMobileSheetOpen(false);
+    },
+    [addCutoutLayer, persistCutoutSafely, replacePipWithCutout, setMobileSheetOpen, showToast],
+  );
+
+  const handleSaveCutoutOnly = useCallback(
+    async (result: StickerResult) => {
+      try {
+        await saveCutoutToLibrary(buildSavedCutoutRecord(result));
+        showToast(COPY.cutout.savedToLibrary, 'success');
+      } catch (err) {
+        const info = extractErrorInfo(err);
+        debugLogger.error(
+          'storage.cutoutLibrary',
+          'saveCutout',
+          '儲存去背貼圖至本機失敗',
+          `${info.name}: ${info.message}`,
+        );
+        showToast('儲存去背貼圖失敗，請檢查瀏覽器儲存空間。', 'error');
+      }
+    },
+    [buildSavedCutoutRecord, saveCutoutToLibrary, showToast],
+  );
 
   const handleGoHome = useCallback(async () => {
     const state = useEditorStore.getState();
@@ -292,11 +375,26 @@ export function StudioShell() {
       {/* Unified Traditional Chinese IME Text Editor Overlay */}
       <ImeTextOverlay isMobile={isMobile} />
 
-      {/* Phase 3 AI Background Removal Preview Modal */}
-      <CutoutModal
-        onSaveToLibrary={saveCutoutToLibrary}
-        onRefreshQuota={refreshQuota}
-      />
+      {/* Lazy-loaded Dual-Engine SAM 2.1 + Cloudflare Sticker Cutout Add-on */}
+      <Suspense fallback={null}>
+        <LazyStickerCutoutModal
+          isOpen={Boolean(cutoutModalSession)}
+          sourceImage={cutoutModalSession?.sourceBlob ?? null}
+          replacePipId={cutoutModalSession?.replacePipId}
+          onClose={closeCutoutModal}
+          onStickerCreated={handleStickerCreated}
+          onSaveOnly={handleSaveCutoutOnly}
+          onQuotaUpdated={(q) =>
+            setCutoutQuota({
+              limit: q.limit,
+              used: q.used,
+              remaining: q.remaining,
+              resetAt: q.resetAt ?? '',
+            })
+          }
+          onOpenDebugLogs={() => setDebugDrawerOpen(true)}
+        />
+      </Suspense>
 
       {/* Export Modal with live watermarked preview */}
       <ExportModal />

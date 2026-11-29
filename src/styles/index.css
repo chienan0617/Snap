@@ -77,35 +77,45 @@
 
 /* Floating frosted controls over canvas (mobile circular buttons, ratio pill, zoom pill, toasts) */
 .glass-bar {
+  @apply backdrop-blur-[24px] backdrop-saturate-[180%] backdrop-brightness-105;
   background: rgba(24, 26, 34, 0.34);
-  backdrop-filter: blur(24px) saturate(180%) brightness(1.06);
-  -webkit-backdrop-filter: blur(24px) saturate(180%) brightness(1.06);
   border: 1px solid rgba(255, 255, 255, 0.22);
   box-shadow:
     0 10px 28px -8px rgba(0, 0, 0, 0.55),
     inset 0 1px 0 rgba(255, 255, 255, 0.2);
 }
 
-/* Clean matte darkroom containers for modals & empty stage */
+/* Clean matte frosted darkroom containers for modals & empty stage */
 .glass-panel {
-  background: rgba(16, 18, 24, 0.86);
-  backdrop-filter: blur(24px) saturate(160%);
-  -webkit-backdrop-filter: blur(24px) saturate(160%);
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  @apply backdrop-blur-[32px] backdrop-saturate-[175%];
+  background-color: rgba(18, 20, 28, 0.72);
+  background-image: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.06) 0%,
+    rgba(255, 255, 255, 0) 48%
+  );
+  border: 1px solid rgba(255, 255, 255, 0.16);
   box-shadow:
     0 24px 60px -16px rgba(0, 0, 0, 0.78),
-    inset 0 1px 0 rgba(255, 255, 255, 0.12);
+    inset 0 1px 0 rgba(255, 255, 255, 0.16);
 }
 
-/* High-contrast smoked obsidian frosted mobile bottom sheet */
+/* Luminous frosted matte obsidian glass for mobile bottom sheets */
 .glass-sheet {
-  background: rgba(13, 15, 22, 0.76);
-  backdrop-filter: blur(32px) saturate(185%) brightness(0.92);
-  -webkit-backdrop-filter: blur(32px) saturate(185%) brightness(0.92);
-  border-top: 1px solid rgba(255, 255, 255, 0.22);
+  @apply backdrop-blur-[36px] backdrop-saturate-[180%] backdrop-brightness-[0.78];
+  background-color: rgba(18, 20, 28, 0.52);
+  background-image:
+    radial-gradient(
+      120% 75% at 50% 0%,
+      rgba(255, 255, 255, 0.14) 0%,
+      rgba(255, 255, 255, 0.03) 55%,
+      rgba(0, 0, 0, 0.08) 100%
+    );
+  border-top: 1px solid rgba(255, 255, 255, 0.28);
   box-shadow:
-    0 -20px 52px -8px rgba(0, 0, 0, 0.72),
-    inset 0 1px 0 rgba(255, 255, 255, 0.16);
+    0 -18px 48px -10px rgba(0, 0, 0, 0.62),
+    inset 0 1px 0 rgba(255, 255, 255, 0.24),
+    inset 0 0 32px rgba(255, 255, 255, 0.04);
 }
 
 /* Quiet matte obsidian structural chrome (desktop top bar, left rail, right inspector) */
@@ -115,9 +125,8 @@
 
 /* Understated matte frosted glass ONLY on interactive buttons & control chips */
 .glass-capsule {
+  @apply backdrop-blur-[20px] backdrop-saturate-[165%];
   background: rgba(255, 255, 255, 0.1);
-  backdrop-filter: blur(20px) saturate(165%);
-  -webkit-backdrop-filter: blur(20px) saturate(165%);
   border: 1px solid rgba(255, 255, 255, 0.18);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
   transition:
