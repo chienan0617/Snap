@@ -87,7 +87,7 @@ export function CanvasViewport({
         } else if (ref?.kind === 'pip') {
           setActiveTool('pip', false);
         } else if (ref?.kind === 'sticker') {
-          setActiveTool('sticker', false);
+          setActiveTool('widget', false);
         }
       },
       onEditText: (id) => {

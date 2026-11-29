@@ -608,7 +608,7 @@ export const useEditorStore = create<EditorStoreState>()(
             stickerLayers: [...state.doc.stickerLayers, newSticker],
             layerOrder: [...state.doc.layerOrder, { id, kind: 'sticker' }],
           },
-          activeTool: 'sticker',
+          activeTool: 'widget',
           selectedLayer: { id, kind: 'sticker' },
           selectedTextId: null,
         }));

@@ -9,6 +9,7 @@ import { PipPanel } from '../panels/PipPanel';
 import { RatioPhotoPanel } from '../panels/RatioPhotoPanel';
 import { StickerPanel } from '../panels/StickerPanel';
 import { TextInspectorPanel } from '../panels/TextInspectorPanel';
+import { WidgetPanel } from '../panels/WidgetPanel';
 
 interface DesktopInspectorProps {
   onRequestUpload: () => void;
@@ -73,6 +74,8 @@ export function DesktopInspector({
             onRequestCutoutUpload={onRequestCutoutUpload}
             onRemoveCutoutFromLibrary={onRemoveCutoutFromLibrary}
           />
+        ) : activeTool === 'widget' ? (
+          <WidgetPanel />
         ) : activeTool === 'draw' ? (
           <DrawPanel />
         ) : activeTool === 'filter' ? (

@@ -10,6 +10,7 @@ export interface ToolDefinition {
     | 'Type'
     | 'ImagePlus'
     | 'Sticker'
+    | 'LayoutGrid'
     | 'PenTool'
     | 'SlidersHorizontal'
     | 'Layers';
@@ -47,30 +48,37 @@ export const TOOL_REGISTRY: readonly ToolDefinition[] = [
   },
   {
     id: 'sticker',
-    label: '質感貼圖',
+    label: '去背貼圖',
     shortLabel: '貼圖',
     iconName: 'Sticker',
     shortcut: '5',
+  },
+  {
+    id: 'widget',
+    label: '互動卡片',
+    shortLabel: '卡片',
+    iconName: 'LayoutGrid',
+    shortcut: '6',
   },
   {
     id: 'draw',
     label: '平滑筆刷',
     shortLabel: '繪圖',
     iconName: 'PenTool',
-    shortcut: '6',
+    shortcut: '7',
   },
   {
     id: 'filter',
     label: '濾鏡與調色',
     shortLabel: '濾鏡',
     iconName: 'SlidersHorizontal',
-    shortcut: '7',
+    shortcut: '8',
   },
   {
     id: 'layers',
     label: '圖層管理',
     shortLabel: '圖層',
     iconName: 'Layers',
-    shortcut: '8',
+    shortcut: '9',
   },
 ] as const;

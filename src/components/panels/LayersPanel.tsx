@@ -4,9 +4,10 @@ import {
   Eye,
   EyeOff,
   Image as ImageIcon,
+  LayoutGrid,
   Lock,
   PenTool,
-  Sticker,
+  Scissors,
   Trash2,
   Type,
   Unlock,
@@ -91,6 +92,7 @@ export function LayersPanel() {
             let visible = true;
             let locked = false;
 
+            let isCutoutPip = false;
             if (ref.kind === 'text') {
               const item = textLayers.find((l) => l.id === ref.id);
               if (!item) return null;
@@ -106,13 +108,20 @@ export function LayersPanel() {
             } else {
               const item = pipLayers.find((l) => l.id === ref.id);
               if (!item) return null;
+              isCutoutPip = item.mask === 'cutout';
               title = COPY.sticker.pipMasks[item.mask];
               visible = item.visible;
               locked = item.locked;
             }
 
             const Icon =
-              ref.kind === 'text' ? Type : ref.kind === 'sticker' ? Sticker : ImageIcon;
+              ref.kind === 'text'
+                ? Type
+                : ref.kind === 'sticker'
+                  ? LayoutGrid
+                  : isCutoutPip
+                    ? Scissors
+                    : ImageIcon;
 
             return (
               <li

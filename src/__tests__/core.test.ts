@@ -26,6 +26,7 @@ import {
   resolveLogicalCanvasSize,
 } from '../registries/ratios';
 import { searchStickers, STICKER_REGISTRY } from '../registries/stickers';
+import { TOOL_REGISTRY } from '../registries/tools';
 import {
   DEFAULT_ADJUSTMENTS,
   IdbStorageAdapter,
@@ -223,6 +224,9 @@ describe('Phase 2: Unified Layer Management, Undo/Redo & StorageAdapter', () => 
     store.startBlankCanvas();
     const txtId = store.addTextLayer('台北暗房日常');
     const stkId = store.addStickerLayer('music');
+    expect(useEditorStore.getState().activeTool).toBe('widget');
+    expect(TOOL_REGISTRY.some((t) => t.id === 'sticker')).toBe(true);
+    expect(TOOL_REGISTRY.some((t) => t.id === 'widget')).toBe(true);
     const pipId = store.addPipLayer({ src: 'data:image/png;base64,', width: 400, height: 400 });
 
     // Initial bottom-to-top z-order: text -> sticker -> pip

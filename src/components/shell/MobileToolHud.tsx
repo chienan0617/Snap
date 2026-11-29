@@ -16,6 +16,7 @@ import {
   Highlighter,
   Image as ImageIcon,
   ImagePlus,
+  LayoutGrid,
   Lock,
   MapPin,
   Maximize2,
@@ -46,8 +47,11 @@ import { RATIO_REGISTRY } from '../../registries/ratios';
 import {
   getStickerDefinition,
   searchStickers,
+  STICKER_CATEGORIES,
   STICKER_THEMES,
+  type StickerCategory,
 } from '../../registries/stickers';
+import { MAX_SAVED_CUTOUTS } from '../../storage/cutoutLibraryStore';
 import { STUDIO_CLASSIC_SWATCHES, useEditorStore } from '../../store/useEditorStore';
 import type {
   BackgroundMode,
@@ -123,6 +127,7 @@ export function MobileToolHud({
   const eyedropperTarget = useEditorStore((s) => s.eyedropperTarget);
   const comparingOriginal = useEditorStore((s) => s.comparingOriginal);
   const cutoutLibrary = useEditorStore((s) => s.cutoutLibrary);
+  const cutoutQuota = useEditorStore((s) => s.cutoutQuota);
 
   const setActiveTool = useEditorStore((s) => s.setActiveTool);
   const setMobileSheetOpen = useEditorStore((s) => s.setMobileSheetOpen);
@@ -157,7 +162,8 @@ export function MobileToolHud({
 
   const [activeAdjKey, setActiveAdjKey] = useState<keyof ToneAdjustments | null>(null);
   const [photoSliderMode, setPhotoSliderMode] = useState<'scale' | 'radius'>('scale');
-  const [stickerQuery, setStickerQuery] = useState('');
+  const [widgetQuery, setWidgetQuery] = useState('');
+  const [widgetCategory, setWidgetCategory] = useState<StickerCategory>('all');
   const coverInputRef = useRef<HTMLInputElement | null>(null);
 
   if (!mobileSheetOpen || activeTool === 'text') return null;
@@ -650,9 +656,129 @@ export function MobileToolHud({
     );
   }
 
-  // 4. STICKERS FLOATING HUD (Zero-scroll 4x2 grid + search + close pill)
+  // 4. PURE CUTOUT STICKERS FROSTED SHEET (High-contrast blurred sheet dedicated to AI cutouts)
   if (activeTool === 'sticker') {
-    const activeSticker =
+    return (
+      <>
+        <div
+          aria-hidden="true"
+          onClick={closeTool}
+          className="fixed inset-0 z-[35] bg-black/40 animate-backdrop-in"
+        />
+
+        <div
+          role="region"
+          aria-label="去背貼圖面板"
+          className="fixed inset-x-0 bottom-0 z-40 rounded-t-[28px] glass-sheet px-4 pt-2.5 pb-4 safe-bottom flex flex-col gap-3.5 max-h-[64dvh] animate-sheet-up"
+        >
+          {/* Grab indicator */}
+          <div aria-hidden="true" className="w-9 h-1 rounded-full bg-white/25 mx-auto shrink-0" />
+
+          {/* Sheet Header: Title + Quota Pill + Close */}
+          <div className="flex items-center justify-between gap-2 shrink-0">
+            <div className="flex items-center gap-2 min-w-0">
+              <Sticker className="w-4 h-4 text-[#F4F5F7] shrink-0" strokeWidth={1.85} aria-hidden="true" />
+              <h2 className="text-[15px] font-semibold text-[#F4F5F7] truncate">
+                {COPY.tools.sticker}
+              </h2>
+              {cutoutQuota && (
+                <span className="px-2 py-0.5 rounded-full bg-white/[0.1] border border-white/16 font-numeric text-[11px] text-[#E6E8EE] shrink-0">
+                  {COPY.cutout.quotaLabel} {cutoutQuota.remaining}/{cutoutQuota.limit}
+                </span>
+              )}
+            </div>
+
+            <button
+              type="button"
+              aria-label="關閉貼圖"
+              onClick={closeTool}
+              className="w-9 h-9 rounded-full bg-white/[0.1] hover:bg-white/[0.18] border border-white/18 flex items-center justify-center text-[#F4F5F7] cursor-pointer shrink-0"
+            >
+              <X className="w-4 h-4" strokeWidth={2} aria-hidden="true" />
+            </button>
+          </div>
+
+          {/* Primary Hero CTA: AI Background Removal */}
+          <button
+            type="button"
+            onClick={onRequestCutoutUpload}
+            className="w-full min-h-[46px] px-4 rounded-2xl btn-primary-ivory text-[13px] font-semibold flex items-center justify-center gap-2 shrink-0 cursor-pointer"
+          >
+            <Scissors className="w-4 h-4 shrink-0" strokeWidth={2} aria-hidden="true" />
+            <span>{COPY.cutout.createButton}</span>
+          </button>
+
+          {/* Personal Reusable Cutout Stickers Gallery */}
+          <div className="flex-1 min-h-0 flex flex-col gap-2">
+            <div className="flex items-center justify-between text-xs shrink-0">
+              <span className="font-semibold text-[#F4F5F7]">{COPY.cutout.myCutoutsTitle}</span>
+              <span className="font-numeric text-[11px] text-[#C5C9D4]">
+                {cutoutLibrary.length}/{MAX_SAVED_CUTOUTS}
+              </span>
+            </div>
+
+            {cutoutLibrary.length === 0 ? (
+              <div className="rounded-2xl bg-white/[0.06] border border-white/14 px-4 py-6 flex flex-col items-center text-center gap-2">
+                <div className="w-10 h-10 rounded-2xl bg-white/[0.08] border border-white/16 flex items-center justify-center text-[#F4F5F7]">
+                  <Sticker className="w-5 h-5" strokeWidth={1.75} aria-hidden="true" />
+                </div>
+                <p className="text-xs font-semibold text-[#F4F5F7]">{COPY.cutout.emptyTitle}</p>
+                <p className="text-[11px] leading-relaxed text-[#C5C9D4] max-w-[30ch]">
+                  {COPY.cutout.emptySubtitle}
+                </p>
+              </div>
+            ) : (
+              <div className="grid grid-cols-4 gap-2.5 overflow-y-auto studio-scroll pr-0.5 pb-1">
+                {cutoutLibrary.map((item) => (
+                  <div
+                    key={`mc-${item.id}`}
+                    className="relative aspect-square rounded-2xl cutout-checkerboard border border-white/22 overflow-hidden shadow-[0_6px_16px_rgba(0,0,0,0.4)]"
+                  >
+                    <button
+                      type="button"
+                      aria-label="套用已儲存去背貼圖"
+                      onClick={() => {
+                        addCutoutLayer({
+                          src: item.previewDataUrl,
+                          width: item.width,
+                          height: item.height,
+                        });
+                        showToast(COPY.cutout.addedToCanvas, 'success');
+                        setMobileSheetOpen(false);
+                      }}
+                      className="w-full h-full p-1.5 flex items-center justify-center cursor-pointer active:scale-95 transition-transform"
+                    >
+                      <img
+                        src={item.previewDataUrl}
+                        alt=""
+                        className="max-w-full max-h-full object-contain drop-shadow-[0_3px_8px_rgba(0,0,0,0.55)]"
+                      />
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={COPY.cutout.deleteItem}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        void onRemoveCutoutFromLibrary(item.id);
+                        showToast(COPY.cutout.deletedFromLibrary);
+                      }}
+                      className="absolute top-1 right-1 w-5 h-5 rounded-full bg-[#0B0C10]/85 border border-white/25 text-white flex items-center justify-center cursor-pointer"
+                    >
+                      <X className="w-2.5 h-2.5" strokeWidth={2.2} aria-hidden="true" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      </>
+    );
+  }
+
+  // 5. INDEPENDENT INTERACTIVE WIDGETS SHEET (地點、@提及、#主題、音樂、日期、拍立得、投票、問答)
+  if (activeTool === 'widget') {
+    const activeWidget =
       selectedLayer?.kind === 'sticker'
         ? doc.stickerLayers.find((s) => s.id === selectedLayer.id) ?? null
         : null;
@@ -660,20 +786,24 @@ export function MobileToolHud({
     const handleCoverUpload = async (e: ChangeEvent<HTMLInputElement>) => {
       const file = e.target.files?.[0];
       e.target.value = '';
-      if (!file || !activeSticker) return;
+      if (!file || !activeWidget) return;
       try {
         const loaded = await loadPhotoFile(file);
-        updateStickerLayer(activeSticker.id, { coverImageSrc: loaded.src });
+        updateStickerLayer(activeWidget.id, { coverImageSrc: loaded.src });
       } catch {
         showToast(COPY.emptyStage.invalidFile, 'error');
       }
     };
 
-    const filteredStickers = searchStickers(stickerQuery, 'all');
+    const filteredWidgets = searchStickers(widgetQuery, widgetCategory);
 
     return (
       <>
-        {edgeScrim}
+        <div
+          aria-hidden="true"
+          onClick={closeTool}
+          className="fixed inset-0 z-[35] bg-black/40 animate-backdrop-in"
+        />
         <input
           ref={coverInputRef}
           type="file"
@@ -685,32 +815,54 @@ export function MobileToolHud({
 
         <div
           role="region"
-          aria-label="貼圖浮動列"
-          className="fixed inset-x-0 bottom-0 z-30 px-3 pb-3 safe-bottom space-y-2 animate-sheet-up"
+          aria-label="互動卡片面板"
+          className="fixed inset-x-0 bottom-0 z-40 rounded-t-[28px] glass-sheet px-4 pt-2.5 pb-4 safe-bottom flex flex-col gap-3 max-h-[64dvh] animate-sheet-up"
         >
-          {renderCloseBadge('貼圖')}
+          {/* Grab indicator */}
+          <div aria-hidden="true" className="w-9 h-1 rounded-full bg-white/25 mx-auto shrink-0" />
 
-          {activeSticker ? (
-            <div className="p-3 rounded-2xl glass-bar space-y-2.5">
+          {/* Sheet Header */}
+          <div className="flex items-center justify-between gap-2 shrink-0">
+            <div className="flex items-center gap-2 min-w-0">
+              <LayoutGrid className="w-4 h-4 text-[#F4F5F7] shrink-0" strokeWidth={1.85} aria-hidden="true" />
+              <h2 className="text-[15px] font-semibold text-[#F4F5F7] truncate">
+                {activeWidget ? COPY.sticker.editCardTitle : COPY.tools.widget}
+              </h2>
+            </div>
+
+            <button
+              type="button"
+              aria-label="關閉互動卡片"
+              onClick={closeTool}
+              className="w-9 h-9 rounded-full bg-white/[0.1] hover:bg-white/[0.18] border border-white/18 flex items-center justify-center text-[#F4F5F7] cursor-pointer shrink-0"
+            >
+              <X className="w-4 h-4" strokeWidth={2} aria-hidden="true" />
+            </button>
+          </div>
+
+          {activeWidget ? (
+            <div className="space-y-3 overflow-y-auto studio-scroll pb-1">
               <div className="flex items-center justify-between gap-2">
                 <button
                   type="button"
                   onClick={() => setSelectedLayer(null)}
-                  className="min-h-[34px] px-2.5 rounded-full glass-capsule flex items-center gap-1 text-xs text-[#F4F5F7] cursor-pointer"
+                  className="min-h-[34px] px-3 rounded-full bg-white/[0.1] border border-white/18 flex items-center gap-1 text-xs font-medium text-[#F4F5F7] cursor-pointer"
                 >
                   <ArrowLeft className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />
-                  <span>貼圖庫</span>
+                  <span>卡片庫</span>
                 </button>
 
-                <div className="flex items-center gap-1">
+                <div className="flex items-center gap-1 overflow-x-auto scrollbar-none">
                   {STICKER_THEMES.map((t) => (
                     <button
                       key={t.id}
                       type="button"
-                      aria-pressed={activeSticker.theme === t.id}
-                      onClick={() => updateStickerLayer(activeSticker.id, { theme: t.id })}
-                      className={`min-h-[32px] px-2.5 rounded-full text-[11px] font-medium cursor-pointer glass-capsule ${
-                        activeSticker.theme === t.id ? 'glass-capsule-active text-white' : 'text-[#C5C9D4]'
+                      aria-pressed={activeWidget.theme === t.id}
+                      onClick={() => updateStickerLayer(activeWidget.id, { theme: t.id })}
+                      className={`shrink-0 min-h-[32px] px-2.5 rounded-full text-[11px] font-medium cursor-pointer border transition-colors ${
+                        activeWidget.theme === t.id
+                          ? 'bg-white/24 border-white/45 text-white'
+                          : 'bg-white/[0.08] border-white/14 text-[#D2D6E0]'
                       }`}
                     >
                       {t.label}
@@ -720,144 +872,156 @@ export function MobileToolHud({
 
                 <button
                   type="button"
-                  aria-label="刪除貼圖"
-                  onClick={() => deleteStickerLayer(activeSticker.id)}
-                  className="w-9 h-9 rounded-full glass-capsule flex items-center justify-center text-[#EF4444] cursor-pointer"
+                  aria-label="刪除互動卡片"
+                  onClick={() => deleteStickerLayer(activeWidget.id)}
+                  className="w-9 h-9 rounded-full bg-white/[0.08] border border-white/16 flex items-center justify-center text-[#EF4444] shrink-0 cursor-pointer"
                 >
                   <Trash2 className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
                 </button>
               </div>
 
-              <div className="flex items-center gap-2">
-                <input
-                  type="text"
-                  aria-label={COPY.sticker.titleField}
-                  value={activeSticker.title}
-                  onChange={(e) => updateStickerLayer(activeSticker.id, { title: e.target.value })}
-                  placeholder="主要文字"
-                  className="flex-1 min-h-[38px] px-3 rounded-xl bg-black/35 border border-white/15 text-xs text-white outline-none"
-                />
-                {(activeSticker.kind === 'music' ||
-                  activeSticker.kind === 'date' ||
-                  activeSticker.kind === 'poll' ||
-                  activeSticker.kind === 'qa') && (
+              <div className="space-y-2">
+                <div className="flex items-center gap-2">
                   <input
                     type="text"
-                    aria-label={COPY.sticker.subtitleField}
-                    value={activeSticker.subtitle}
-                    onChange={(e) =>
-                      updateStickerLayer(activeSticker.id, { subtitle: e.target.value })
-                    }
-                    placeholder="副標"
-                    className="w-[42%] min-h-[38px] px-3 rounded-xl bg-black/35 border border-white/15 text-xs text-white outline-none"
+                    aria-label={COPY.sticker.titleField}
+                    value={activeWidget.title}
+                    onChange={(e) => updateStickerLayer(activeWidget.id, { title: e.target.value })}
+                    placeholder="主要文字"
+                    className="flex-1 min-h-[40px] px-3 rounded-xl bg-black/45 border border-white/20 text-xs text-white placeholder:text-[#A6ABB8] outline-none focus:border-white/45"
                   />
+                  {(activeWidget.kind === 'music' || activeWidget.kind === 'polaroid') && (
+                    <button
+                      type="button"
+                      aria-label={COPY.sticker.uploadCover}
+                      onClick={() => coverInputRef.current?.click()}
+                      className="w-10 h-10 rounded-xl bg-white/[0.1] border border-white/20 flex items-center justify-center text-white shrink-0 cursor-pointer"
+                    >
+                      <Upload className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
+                    </button>
+                  )}
+                </div>
+
+                {(activeWidget.kind === 'music' ||
+                  activeWidget.kind === 'date' ||
+                  activeWidget.kind === 'polaroid' ||
+                  activeWidget.kind === 'poll' ||
+                  activeWidget.kind === 'qa') && (
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      aria-label={COPY.sticker.subtitleField}
+                      value={activeWidget.subtitle}
+                      onChange={(e) =>
+                        updateStickerLayer(activeWidget.id, { subtitle: e.target.value })
+                      }
+                      placeholder={activeWidget.kind === 'poll' ? '選項 A' : '副標'}
+                      className="flex-1 min-h-[40px] px-3 rounded-xl bg-black/45 border border-white/20 text-xs text-white placeholder:text-[#A6ABB8] outline-none focus:border-white/45"
+                    />
+                    {activeWidget.kind === 'poll' && (
+                      <input
+                        type="text"
+                        aria-label={COPY.sticker.optionBField}
+                        value={activeWidget.optionB}
+                        onChange={(e) =>
+                          updateStickerLayer(activeWidget.id, { optionB: e.target.value })
+                        }
+                        placeholder="選項 B"
+                        className="flex-1 min-h-[40px] px-3 rounded-xl bg-black/45 border border-white/20 text-xs text-white placeholder:text-[#A6ABB8] outline-none focus:border-white/45"
+                      />
+                    )}
+                  </div>
                 )}
-                {(activeSticker.kind === 'music' || activeSticker.kind === 'polaroid') && (
-                  <button
-                    type="button"
-                    aria-label={COPY.sticker.uploadCover}
-                    onClick={() => coverInputRef.current?.click()}
-                    className="w-9 h-9 rounded-xl glass-capsule flex items-center justify-center text-white shrink-0 cursor-pointer"
-                  >
-                    <Upload className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
-                  </button>
+
+                {(activeWidget.kind === 'music' || activeWidget.kind === 'poll') && (
+                  <div className="flex items-center gap-2.5 px-3 py-1.5 rounded-xl bg-white/[0.06] border border-white/12">
+                    <span className="text-[11px] text-[#C5C9D4] shrink-0">
+                      {COPY.sticker.progressField}
+                    </span>
+                    <input
+                      type="range"
+                      aria-label={COPY.sticker.progressField}
+                      min={5}
+                      max={95}
+                      step={1}
+                      value={activeWidget.progress}
+                      onChange={(e) =>
+                        updateStickerLayer(activeWidget.id, { progress: Number(e.target.value) })
+                      }
+                      className="obsidian-slider"
+                    />
+                    <span className="font-numeric text-[11px] text-[#F4F5F7] shrink-0 w-8 text-right">
+                      {activeWidget.progress}%
+                    </span>
+                  </div>
                 )}
               </div>
             </div>
           ) : (
-            <div className="space-y-2">
-              <div className="flex items-center gap-2">
-                <div className="relative flex-1">
-                  <Search
-                    className="w-3.5 h-3.5 text-[#C5C9D4] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
-                    strokeWidth={1.75}
-                    aria-hidden="true"
-                  />
-                  <input
-                    type="search"
-                    value={stickerQuery}
-                    onChange={(e) => setStickerQuery(e.target.value)}
-                    placeholder="搜尋貼圖…"
-                    aria-label="搜尋貼圖"
-                    className="w-full min-h-[38px] pl-8 pr-3 rounded-full glass-bar text-xs text-white placeholder:text-[#C5C9D4] outline-none"
-                  />
-                </div>
-                <button
-                  type="button"
-                  onClick={onRequestCutoutUpload}
-                  className="shrink-0 min-h-[38px] px-3.5 rounded-full btn-primary-ivory text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
-                >
-                  <Scissors className="w-3.5 h-3.5" strokeWidth={2} aria-hidden="true" />
-                  <span>{COPY.cutout.buttonLabel}</span>
-                </button>
+            <div className="space-y-3 overflow-y-auto studio-scroll pb-1">
+              <div className="relative">
+                <Search
+                  className="w-3.5 h-3.5 text-[#C5C9D4] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                  strokeWidth={1.75}
+                  aria-hidden="true"
+                />
+                <input
+                  type="search"
+                  value={widgetQuery}
+                  onChange={(e) => setWidgetQuery(e.target.value)}
+                  placeholder="搜尋地點、主題、投票、音樂…"
+                  aria-label="搜尋互動卡片"
+                  className="w-full min-h-[40px] pl-8 pr-3 rounded-xl bg-white/[0.08] border border-white/18 text-xs text-white placeholder:text-[#C5C9D4] outline-none focus:border-white/40"
+                />
               </div>
 
-              {/* Personal reusable cutouts strip ("我的去背貼圖") */}
-              {cutoutLibrary.length > 0 && (
-                <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none py-0.5">
-                  {cutoutLibrary.map((item) => (
-                    <div
-                      key={`mc-${item.id}`}
-                      className="relative shrink-0 w-12 h-12 rounded-xl cutout-checkerboard border border-white/20 overflow-hidden"
-                    >
-                      <button
-                        type="button"
-                        aria-label="套用已儲存去背貼圖"
-                        onClick={() => {
-                          addCutoutLayer({
-                            src: item.previewDataUrl,
-                            width: item.width,
-                            height: item.height,
-                          });
-                          showToast(COPY.cutout.addedToCanvas, 'success');
-                          setMobileSheetOpen(false);
-                        }}
-                        className="w-full h-full p-1 flex items-center justify-center cursor-pointer"
-                      >
-                        <img
-                          src={item.previewDataUrl}
-                          alt=""
-                          className="max-w-full max-h-full object-contain"
-                        />
-                      </button>
-                      <button
-                        type="button"
-                        aria-label={COPY.cutout.deleteItem}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          void onRemoveCutoutFromLibrary(item.id);
-                          showToast(COPY.cutout.deletedFromLibrary);
-                        }}
-                        className="absolute top-0.5 right-0.5 w-4 h-4 rounded-full bg-black/75 text-white flex items-center justify-center cursor-pointer"
-                      >
-                        <X className="w-2.5 h-2.5" strokeWidth={2.2} aria-hidden="true" />
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              )}
-
+              {/* Category Filter Pills */}
               <div className="grid grid-cols-4 gap-1.5">
-                {filteredStickers.map((item) => {
-                  const Icon = STICKER_ICONS[item.kind];
+                {STICKER_CATEGORIES.map((cat) => {
+                  const active = widgetCategory === cat.id;
                   return (
                     <button
-                      key={item.kind}
+                      key={cat.id}
                       type="button"
-                      onClick={() => {
-                        addStickerLayer(item.kind);
-                        showToast(COPY.toasts.stickerAdded);
-                      }}
-                      className="min-h-[54px] px-1.5 py-2 rounded-xl glass-bar flex flex-col items-center justify-center gap-1 cursor-pointer"
+                      aria-pressed={active}
+                      onClick={() => setWidgetCategory(cat.id)}
+                      className={`min-h-[32px] px-1.5 rounded-full text-[11px] font-medium truncate cursor-pointer border transition-colors ${
+                        active
+                          ? 'bg-white/24 border-white/42 text-white'
+                          : 'bg-white/[0.07] border-white/14 text-[#D2D6E0]'
+                      }`}
                     >
-                      <Icon className="w-4 h-4 text-[#F4F5F7]" strokeWidth={1.75} aria-hidden="true" />
-                      <span className="text-[11px] font-medium text-[#F4F5F7] truncate max-w-full">
-                        {item.label.replace(/標籤|卡片|相框卡/, '')}
-                      </span>
+                      {cat.label}
                     </button>
                   );
                 })}
               </div>
+
+              {filteredWidgets.length === 0 ? (
+                <p className="text-xs text-[#C5C9D4] py-4 text-center">{COPY.sticker.emptySearch}</p>
+              ) : (
+                <div className="grid grid-cols-4 gap-2">
+                  {filteredWidgets.map((item) => {
+                    const Icon = STICKER_ICONS[item.kind];
+                    return (
+                      <button
+                        key={item.kind}
+                        type="button"
+                        onClick={() => {
+                          addStickerLayer(item.kind);
+                          showToast(COPY.toasts.stickerAdded);
+                        }}
+                        className="min-h-[64px] px-1.5 py-2.5 rounded-2xl bg-white/[0.08] hover:bg-white/[0.15] active:scale-95 border border-white/16 flex flex-col items-center justify-center gap-1.5 transition-all cursor-pointer"
+                      >
+                        <Icon className="w-[18px] h-[18px] text-[#F4F5F7]" strokeWidth={1.8} aria-hidden="true" />
+                        <span className="text-[11px] font-medium text-[#F4F5F7] truncate max-w-full">
+                          {item.label.replace(/標籤|卡片|相框卡/, '')}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -1167,6 +1331,7 @@ export function MobileToolHud({
               let title = '';
               let visible = true;
               let locked = false;
+              let isCutoutPip = false;
               if (ref.kind === 'text') {
                 const it = doc.textLayers.find((l) => l.id === ref.id);
                 if (!it) return null;
@@ -1182,11 +1347,19 @@ export function MobileToolHud({
               } else {
                 const it = doc.pipLayers.find((l) => l.id === ref.id);
                 if (!it) return null;
+                isCutoutPip = it.mask === 'cutout';
                 title = COPY.sticker.pipMasks[it.mask];
                 visible = it.visible;
                 locked = it.locked;
               }
-              const Icon = ref.kind === 'text' ? Type : ref.kind === 'sticker' ? Sticker : ImageIcon;
+              const Icon =
+                ref.kind === 'text'
+                  ? Type
+                  : ref.kind === 'sticker'
+                    ? LayoutGrid
+                    : isCutoutPip
+                      ? Scissors
+                      : ImageIcon;
               return (
                 <div
                   key={`${ref.kind}:${ref.id}`}

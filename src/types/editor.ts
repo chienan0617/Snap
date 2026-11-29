@@ -12,6 +12,7 @@ export type ToolId =
   | 'text'
   | 'pip'
   | 'sticker'
+  | 'widget'
   | 'draw'
   | 'filter'
   | 'layers';
