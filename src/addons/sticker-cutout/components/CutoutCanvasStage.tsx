@@ -401,7 +401,7 @@ export function CutoutCanvasStage({
             <span>
               {ENABLE_LOCAL_CUTOUT_MODEL
                 ? '原圖預覽中 — 請於右側選擇「雲端快速」或「本機調整」'
-                : '原圖預覽中 — 確認照片後點擊右側「開始自動去背」'}
+                : '原圖預覽中 — 確認照片後點擊右側「開始裁剪」'}
             </span>
           </div>
         </div>
@@ -433,9 +433,7 @@ export function CutoutCanvasStage({
                 ? '正在準備圖片…'
                 : status === 'decoding-mask'
                   ? '更新範圍中…'
-                  : ENABLE_LOCAL_CUTOUT_MODEL
-                    ? '雲端快速去背中…'
-                    : '正在自動去背中…'}
+                  : '正在裁剪…'}
             </span>
             {onCancelProcessing && status !== 'decoding-mask' && (
               <button

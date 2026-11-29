@@ -691,8 +691,8 @@ export function MobileToolHud({
               </div>
               <p className="text-[11px] text-[#C5C9D4] mt-0.5">
                 {ENABLE_LOCAL_CUTOUT_MODEL
-                  ? '選好照片後可自由選擇雲端快速或本機調整'
-                  : '選好照片一鍵自動去背並加上貼紙描邊'}
+                  ? '照片不保留於雲端，可自由選擇雲端快速或本機調整'
+                  : '照片僅供即時裁剪，不保留於雲端以保護隱私'}
               </p>
             </div>
 
@@ -752,8 +752,8 @@ export function MobileToolHud({
                 <p className="text-xs font-semibold text-[#F4F5F7]">{COPY.cutout.emptyTitle}</p>
                 <p className="text-[11px] leading-relaxed text-[#C5C9D4] max-w-[30ch]">
                   {ENABLE_LOCAL_CUTOUT_MODEL
-                    ? '支援雲端快速去背與本機調整點選微調，完成後自動收藏於此隨時取用。'
-                    : '選擇照片即可一鍵自動去背並加上描邊，完成後自動收藏於此隨時取用。'}
+                    ? '照片不保留於雲端，支援雲端快速與本機調整裁剪，完成後自動收藏於此。'
+                    : '選擇照片即可一鍵裁剪並加上描邊，照片不保留於雲端，完成後自動收藏於此。'}
                 </p>
               </div>
             ) : (

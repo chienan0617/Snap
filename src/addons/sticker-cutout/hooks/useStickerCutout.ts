@@ -452,8 +452,8 @@ export function useStickerCutout(
           const fallbackErr: CutoutError = {
             code: 'CLOUDFLARE_API_ERROR',
             message: ENABLE_LOCAL_CUTOUT_MODEL
-              ? '雲端快速去背失敗，建議重試或改用「本機調整」。'
-              : '自動去背失敗，請稍後重試。',
+              ? '雲端快速裁剪失敗，建議重試或改用「本機調整」。'
+              : '裁剪失敗，請稍後重試。',
             recoverable: true,
             suggestEngine: ENABLE_LOCAL_CUTOUT_MODEL ? 'local-sam2' : undefined,
             stage: 'runCloudflareCutout',

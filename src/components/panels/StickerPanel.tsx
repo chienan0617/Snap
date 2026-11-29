@@ -93,8 +93,8 @@ export function StickerPanel({
             <p className="text-xs font-semibold text-[#F4F5F7]">{COPY.cutout.emptyTitle}</p>
             <p className="text-[11px] leading-relaxed text-[#A6ABB8] max-w-[24ch]">
               {ENABLE_LOCAL_CUTOUT_MODEL
-                ? '選擇照片後可自由使用雲端快速或本機調整去背，完成後自動收藏於此。'
-                : '選擇照片一鍵自動去背並加上貼紙描邊，完成後自動收藏於此。'}
+                ? '選擇照片後可自由使用雲端快速或本機調整裁剪，照片不保留於雲端。'
+                : '選擇照片一鍵裁剪並加上貼紙描邊，照片不保留於雲端，完成後自動收藏於此。'}
             </p>
           </div>
         ) : (

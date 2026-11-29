@@ -91,8 +91,8 @@ function StickerCutoutSession({
 
   const primaryCtaLabel = !state.hasStarted
     ? ENABLE_LOCAL_CUTOUT_MODEL
-      ? '請先選擇去背方式'
-      : '請先點擊上方開始去背'
+      ? '請先選擇裁剪方式'
+      : '請先點擊上方開始裁剪'
     : state.engine === 'local-sam2' && !state.activeMask && state.status === 'ready'
       ? '請先點擊圖片中的主體'
       : replacePipId
@@ -104,11 +104,9 @@ function StickerCutoutSession({
     : state.engine === 'cloudflare-auto'
       ? state.status === 'cloud-ready'
         ? ENABLE_LOCAL_CUTOUT_MODEL
-          ? '雲端快速 · 去背完成'
-          : '自動去背完成'
-        : ENABLE_LOCAL_CUTOUT_MODEL
-          ? '雲端快速'
-          : '自動去背中'
+          ? '雲端快速 · 裁剪完成'
+          : '裁剪完成'
+        : '正在裁剪…'
       : '本機調整';
 
   const handleDownloadPng = async () => {
@@ -400,7 +398,7 @@ function StickerCutoutSession({
               <p className="text-[11px] text-[#A6ABB8] mt-0.5">
                 {ENABLE_LOCAL_CUTOUT_MODEL
                   ? '自由選擇雲端快速或本機調整'
-                  : '一鍵自動去除背景並自訂貼紙描邊'}
+                  : '一鍵去背裁剪並自訂貼紙描邊'}
               </p>
             </div>
 
@@ -421,7 +419,7 @@ function StickerCutoutSession({
             <section className="space-y-2.5">
               <div className="flex items-center justify-between">
                 <h3 className="text-[11px] font-semibold tracking-wide text-[#C5C9D4]">
-                  {ENABLE_LOCAL_CUTOUT_MODEL ? '去背方式' : '自動去背'}
+                  {ENABLE_LOCAL_CUTOUT_MODEL ? '裁剪方式' : '去背裁剪'}
                 </h3>
                 {!state.hasStarted && (
                   <span className="text-[11px] text-[#A6ABB8]">點擊後才會開始</span>
@@ -450,7 +448,7 @@ function StickerCutoutSession({
                   貼紙外觀
                 </h3>
                 {!canExport && (
-                  <span className="text-[11px] text-[#A6ABB8]">完成去背後啟用</span>
+                  <span className="text-[11px] text-[#A6ABB8]">完成裁剪後啟用</span>
                 )}
               </div>
 
@@ -512,7 +510,7 @@ function StickerCutoutSession({
             <>
               <div className="flex items-baseline justify-between gap-2">
                 <h3 className="text-[14px] font-semibold text-[#F4F5F7]">
-                  {ENABLE_LOCAL_CUTOUT_MODEL ? '選擇去背方式' : '確認照片後開始去背'}
+                  {ENABLE_LOCAL_CUTOUT_MODEL ? '選擇裁剪方式' : '確認照片後開始裁剪'}
                 </h3>
                 <span className="text-[11px] text-[#A6ABB8]">點選後開始處理</span>
               </div>
@@ -534,17 +532,11 @@ function StickerCutoutSession({
             <div className="flex items-center justify-between gap-3 py-1">
               <div className="min-w-0">
                 <div className="text-xs font-semibold text-[#F4F5F7]">
-                  {state.status === 'cloud-processing'
-                    ? ENABLE_LOCAL_CUTOUT_MODEL
-                      ? '雲端快速正在處理中…'
-                      : '正在自動去背中…'
-                    : '正在準備本機調整工具…'}
+                  {state.status === 'cloud-processing' ? '正在裁剪…' : '正在準備本機調整工具…'}
                 </div>
                 <p className="text-[11px] text-[#A6ABB8] mt-0.5">
                   {state.status === 'cloud-processing'
-                    ? ENABLE_LOCAL_CUTOUT_MODEL
-                      ? '網路較慢時可隨時取消改用本機調整'
-                      : '網路較慢時可隨時取消返回預覽'
+                    ? '照片僅供即時處理，不會保留在雲端'
                     : '準備完成後即可點擊畫面保留或排除區域'}
                 </p>
               </div>

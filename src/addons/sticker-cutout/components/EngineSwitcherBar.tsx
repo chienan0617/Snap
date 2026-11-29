@@ -1,4 +1,4 @@
-import { ArrowRight, Check, Cloud, RefreshCw, Scissors } from 'lucide-react';
+import { ArrowRight, Check, Cloud, RefreshCw, Scissors, ShieldCheck } from 'lucide-react';
 import { ENABLE_LOCAL_CUTOUT_MODEL } from '../config/model-config';
 import type { CutoutEngine } from '../types/cutout.types';
 
@@ -26,37 +26,51 @@ export function EngineSwitcherBar({
   const cloudActive = hasStarted && engine === 'cloudflare-auto';
   const samActive = ENABLE_LOCAL_CUTOUT_MODEL && hasStarted && engine === 'local-sam2';
 
-  const cloudBadge = hasCloudCachedResult ? '已完成' : '自動去背';
+  const cloudBadge = hasCloudCachedResult ? '已完成' : '不留雲端';
   const localBadge = samActive ? '使用中' : '點選微調';
 
-  // Single-choice UI when local model is disabled (no mention of local mode or unavailable state)
+  // Single-choice UI when local model is disabled (no mention of local mode or backend AI)
   if (!ENABLE_LOCAL_CUTOUT_MODEL) {
     if (layout === 'grid') {
       return (
-        <button
-          type="button"
-          disabled={disabled}
-          onClick={onStartCloudflare}
-          className="w-full min-h-[50px] px-5 rounded-full btn-primary-ivory text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer disabled:opacity-45"
-        >
-          <Scissors className="w-4 h-4 shrink-0" strokeWidth={2.1} aria-hidden="true" />
-          <span>{hasCloudCachedResult ? '檢視去背結果' : '開始自動去背'}</span>
-        </button>
-      );
-    }
-
-    return (
-      <div className="space-y-2">
-        {!cloudActive ? (
+        <div className="space-y-2.5">
           <button
             type="button"
             disabled={disabled}
             onClick={onStartCloudflare}
-            className="w-full min-h-[48px] px-4 rounded-2xl btn-primary-ivory text-[13px] font-semibold flex items-center justify-center gap-2 cursor-pointer disabled:opacity-45"
+            className="w-full min-h-[50px] px-5 rounded-full btn-primary-ivory text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer disabled:opacity-45"
           >
             <Scissors className="w-4 h-4 shrink-0" strokeWidth={2.1} aria-hidden="true" />
-            <span>{hasCloudCachedResult ? '檢視去背結果' : '開始自動去背'}</span>
+            <span>{hasCloudCachedResult ? '檢視裁剪結果' : '開始裁剪'}</span>
           </button>
+
+          <p className="flex items-center justify-center gap-1.5 text-[11px] text-[#A6ABB8] leading-snug">
+            <ShieldCheck className="w-3.5 h-3.5 shrink-0 text-[#C5C9D4]" strokeWidth={1.85} aria-hidden="true" />
+            <span>照片僅供即時處理，不保留於雲端，保護你的隱私</span>
+          </p>
+        </div>
+      );
+    }
+
+    return (
+      <div className="space-y-2.5">
+        {!cloudActive ? (
+          <>
+            <button
+              type="button"
+              disabled={disabled}
+              onClick={onStartCloudflare}
+              className="w-full min-h-[48px] px-4 rounded-2xl btn-primary-ivory text-[13px] font-semibold flex items-center justify-center gap-2 cursor-pointer disabled:opacity-45"
+            >
+              <Scissors className="w-4 h-4 shrink-0" strokeWidth={2.1} aria-hidden="true" />
+              <span>{hasCloudCachedResult ? '檢視裁剪結果' : '開始裁剪'}</span>
+            </button>
+
+            <p className="flex items-start gap-1.5 text-[11px] text-[#A6ABB8] leading-relaxed px-0.5">
+              <ShieldCheck className="w-3.5 h-3.5 shrink-0 text-[#C5C9D4] mt-0.5" strokeWidth={1.85} aria-hidden="true" />
+              <span>照片僅供即時裁剪處理，不會保留在雲端，確保個人隱私安全。</span>
+            </p>
+          </>
         ) : (
           <div className="p-3.5 rounded-2xl bg-white/[0.06] border border-white/14 flex items-center justify-between gap-2">
             <div className="flex items-center gap-2.5 min-w-0">
@@ -65,10 +79,10 @@ export function EngineSwitcherBar({
               </span>
               <div className="min-w-0">
                 <div className="text-[13px] font-semibold text-[#F4F5F7] leading-tight truncate">
-                  自動去背完成
+                  裁剪完成
                 </div>
                 <div className="text-[11px] text-[#A6ABB8] mt-0.5">
-                  可在下方微調描邊與邊緣羽化
+                  照片不保留於雲端，可於下方微調樣式
                 </div>
               </div>
             </div>
@@ -81,7 +95,7 @@ export function EngineSwitcherBar({
                 className="shrink-0 min-h-[34px] px-3 rounded-full glass-capsule text-[11px] font-medium text-[#F4F5F7] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-40"
               >
                 <RefreshCw className="w-3 h-3" strokeWidth={1.9} aria-hidden="true" />
-                <span>重跑</span>
+                <span>重裁</span>
               </button>
             )}
           </div>
@@ -92,7 +106,7 @@ export function EngineSwitcherBar({
 
   if (layout === 'grid') {
     return (
-      <div className="grid grid-cols-2 gap-2.5" role="group" aria-label="選擇去背方式">
+      <div className="grid grid-cols-2 gap-2.5" role="group" aria-label="選擇裁剪方式">
         {/* Mobile Mode Card 1: 雲端快速 */}
         <button
           type="button"
@@ -139,7 +153,7 @@ export function EngineSwitcherBar({
                 cloudActive ? 'text-[#0B0C10]/72' : 'text-[#A6ABB8]'
               }`}
             >
-              一鍵自動辨識並去除背景
+              照片不保留於雲端，即時處理保護隱私
             </p>
           </div>
         </button>
@@ -199,7 +213,7 @@ export function EngineSwitcherBar({
   }
 
   return (
-    <div className="space-y-2" role="group" aria-label="選擇去背方式">
+    <div className="space-y-2" role="group" aria-label="選擇裁剪方式">
       {/* Desktop Card 1: 雲端快速 */}
       <div className="space-y-1.5">
         <button
@@ -231,7 +245,7 @@ export function EngineSwitcherBar({
                     cloudActive ? 'text-[#0B0C10]/70' : 'text-[#A6ABB8]'
                   }`}
                 >
-                  一鍵自動去背
+                  即時處理・不保留於雲端
                 </div>
               </div>
             </div>
@@ -250,11 +264,13 @@ export function EngineSwitcherBar({
 
           <div className="mt-2.5 flex items-center justify-between gap-2 text-[11px]">
             <span className={cloudActive ? 'text-[#0B0C10]/75' : 'text-[#A6ABB8]'}>
-              {hasCloudCachedResult ? '已保留本次去背結果，可隨時切換比較' : '快速分離整體主體與背景'}
+              {hasCloudCachedResult
+                ? '照片不保留於雲端，本次結果僅存於本機預覽'
+                : '照片不保留於雲端，處理後即清除以保護隱私'}
             </span>
             {!cloudActive && (
               <span className="inline-flex items-center gap-1 font-medium text-[#F4F5F7] shrink-0">
-                <span>{hasCloudCachedResult ? '檢視結果' : '開始去背'}</span>
+                <span>{hasCloudCachedResult ? '檢視結果' : '開始裁剪'}</span>
                 <ArrowRight className="w-3 h-3" strokeWidth={2} aria-hidden="true" />
               </span>
             )}

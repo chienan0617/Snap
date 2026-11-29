@@ -103,7 +103,7 @@ export async function removeBackgroundViaCloudflare(
       code: 'CLOUDFLARE_API_ERROR',
       message: ENABLE_LOCAL_CUTOUT_MODEL
         ? '雲端快速服務尚未設定完成，建議改用「本機調整」。'
-        : '去背服務尚未設定完成，請稍後再試。',
+        : '裁剪服務尚未設定完成，請稍後再試。',
       recoverable: true,
       suggestEngine: fallbackSuggestion,
       stage: 'cloudflare-adapter -> config',
@@ -184,8 +184,8 @@ export async function removeBackgroundViaCloudflare(
         throw new CloudflareAdapterError({
           code: 'CLOUDFLARE_QUOTA_EXCEEDED',
           message: ENABLE_LOCAL_CUTOUT_MODEL
-            ? '今日「雲端快速」使用次數已達上限，請改用「本機調整」繼續去背。'
-            : '今日去背使用次數已達上限，請明天再試。',
+            ? '今日「雲端快速」使用次數已達上限，請改用「本機調整」繼續裁剪。'
+            : '今日裁剪次數已達上限，請明天再試。',
           recoverable: true,
           suggestEngine: fallbackSuggestion,
           stage: serverStage ? `Worker / ${serverStage}` : 'POST /photoStudio/removeBg',
@@ -200,8 +200,8 @@ export async function removeBackgroundViaCloudflare(
       const message =
         res.status === 503 || serverCode === 'QUOTA_EXCEEDED'
           ? ENABLE_LOCAL_CUTOUT_MODEL
-            ? '「雲端快速」目前使用量已滿，請改用「本機調整」繼續去背。'
-            : '去背服務目前使用量已滿，請稍後再試。'
+            ? '「雲端快速」目前使用量已滿，請改用「本機調整」繼續裁剪。'
+            : '裁剪服務目前使用量已滿，請稍後再試。'
           : res.status === 413 || serverCode === 'PAYLOAD_TOO_LARGE'
             ? ENABLE_LOCAL_CUTOUT_MODEL
               ? '上傳圖片超過 10 MB 限制，建議縮小圖片或改用「本機調整」。'
@@ -210,7 +210,7 @@ export async function removeBackgroundViaCloudflare(
               ? '圖片格式不支援，請改選 JPG、PNG 或 WebP。'
               : ENABLE_LOCAL_CUTOUT_MODEL
                 ? '「雲端快速」暫時無法使用，建議重試或改用「本機調整」。'
-                : '去背服務暫時無法使用，請稍後重試。';
+                : '裁剪服務暫時無法使用，請稍後重試。';
 
       throw new CloudflareAdapterError({
         code: 'CLOUDFLARE_API_ERROR',
@@ -276,7 +276,7 @@ export async function removeBackgroundViaCloudflare(
       message: timedOut
         ? ENABLE_LOCAL_CUTOUT_MODEL
           ? '「雲端快速」等待逾時，可重試或改用「本機調整」（免上傳即可處理）。'
-          : '去背等待逾時，請檢查網路後重試。'
+          : '裁剪等待逾時，請檢查網路後重試。'
         : ENABLE_LOCAL_CUTOUT_MODEL
           ? '「雲端快速」網路連線失敗，可重試或改用「本機調整」。'
           : '網路連線失敗，請檢查網路後重試。',
