@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { debugLogger } from '../../../services/debugLogger';
 import {
+  ENABLE_LOCAL_CUTOUT_MODEL,
   getApiBaseUrl,
   loadSavedEnginePreference,
   saveEnginePreference,
@@ -231,11 +232,16 @@ export function useStickerCutout(
       }
 
       if (!workerRef.current) {
-        const worker = workerFactoryRef.current
-          ? workerFactoryRef.current()
-          : new Worker(new URL('../workers/sam2.worker.ts', import.meta.url), {
-              type: 'module',
-            });
+        // Temporarily commented out local SAM 2.1 Worker entrypoint while ENABLE_LOCAL_CUTOUT_MODEL is false:
+        // const worker = workerFactoryRef.current
+        //   ? workerFactoryRef.current()
+        //   : new Worker(new URL('../workers/sam2.worker.ts', import.meta.url), {
+        //       type: 'module',
+        //     });
+        if (!ENABLE_LOCAL_CUTOUT_MODEL || !workerFactoryRef.current) {
+          return;
+        }
+        const worker = workerFactoryRef.current();
 
         worker.onerror = (ev) => {
           const workerErr: CutoutError = {
@@ -445,9 +451,11 @@ export function useStickerCutout(
           const reason = err instanceof Error ? err.message : String(err);
           const fallbackErr: CutoutError = {
             code: 'CLOUDFLARE_API_ERROR',
-            message: '雲端快速去背失敗，建議重試或改用「本機調整」。',
+            message: ENABLE_LOCAL_CUTOUT_MODEL
+              ? '雲端快速去背失敗，建議重試或改用「本機調整」。'
+              : '自動去背失敗，請稍後重試。',
             recoverable: true,
-            suggestEngine: 'local-sam2',
+            suggestEngine: ENABLE_LOCAL_CUTOUT_MODEL ? 'local-sam2' : undefined,
             stage: 'runCloudflareCutout',
             reason,
           };
@@ -588,6 +596,7 @@ export function useStickerCutout(
   );
 
   const startLocalSam2 = useCallback(async () => {
+    if (!ENABLE_LOCAL_CUTOUT_MODEL) return;
     const img = sourceImageElementRef.current;
     if (!img) return;
 
@@ -637,7 +646,7 @@ export function useStickerCutout(
 
   const setEngine = useCallback(
     (nextEngine: CutoutEngine) => {
-      if (nextEngine === 'cloudflare-auto') {
+      if (!ENABLE_LOCAL_CUTOUT_MODEL || nextEngine === 'cloudflare-auto') {
         void startCloudflareCutout();
       } else {
         void startLocalSam2();

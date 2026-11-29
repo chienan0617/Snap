@@ -1,4 +1,5 @@
 import { Cloud, Crop, Scissors, SlidersHorizontal, Sticker, X } from 'lucide-react';
+import { ENABLE_LOCAL_CUTOUT_MODEL } from '../../addons/sticker-cutout';
 import { COPY } from '../../constants/copy.zh-TW';
 import { dataUrlToBlob } from '../../engine/cutoutProcessor';
 import { MAX_SAVED_CUTOUTS } from '../../storage/cutoutLibraryStore';
@@ -11,7 +12,6 @@ interface StickerPanelProps {
 
 /**
  * Pure Cutout Sticker Studio panel (desktop right inspector).
- * Uses plain-language labels ("雲端快速" & "本機調整") with zero frontend quota display.
  */
 export function StickerPanel({
   onRequestCutoutUpload,
@@ -25,7 +25,7 @@ export function StickerPanel({
 
   return (
     <div className="space-y-4">
-      {/* Primary Creation Controls + Plain-Language Mode Overview */}
+      {/* Primary Creation Controls */}
       <div className="space-y-2.5">
         <button
           type="button"
@@ -52,24 +52,26 @@ export function StickerPanel({
           </button>
         )}
 
-        {/* Quiet plain-language mode summary */}
-        <div className="grid grid-cols-2 gap-1.5 pt-0.5">
-          <div className="px-2.5 py-2 rounded-xl bg-white/[0.04] border border-white/[0.08] flex items-center justify-between gap-1.5">
-            <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[#F4F5F7] truncate">
-              <Cloud className="w-3 h-3 shrink-0 text-[#C5C9D4]" strokeWidth={1.85} aria-hidden="true" />
-              <span>雲端快速</span>
-            </span>
-            <span className="text-[11px] text-[#A6ABB8] shrink-0">自動</span>
-          </div>
+        {/* Dual-mode summary shown only when local cutout model is enabled */}
+        {ENABLE_LOCAL_CUTOUT_MODEL && (
+          <div className="grid grid-cols-2 gap-1.5 pt-0.5">
+            <div className="px-2.5 py-2 rounded-xl bg-white/[0.04] border border-white/[0.08] flex items-center justify-between gap-1.5">
+              <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[#F4F5F7] truncate">
+                <Cloud className="w-3 h-3 shrink-0 text-[#C5C9D4]" strokeWidth={1.85} aria-hidden="true" />
+                <span>雲端快速</span>
+              </span>
+              <span className="text-[11px] text-[#A6ABB8] shrink-0">自動</span>
+            </div>
 
-          <div className="px-2.5 py-2 rounded-xl bg-white/[0.04] border border-white/[0.08] flex items-center justify-between gap-1.5">
-            <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[#F4F5F7] truncate">
-              <SlidersHorizontal className="w-3 h-3 shrink-0 text-[#C5C9D4]" strokeWidth={1.85} aria-hidden="true" />
-              <span>本機調整</span>
-            </span>
-            <span className="text-[11px] text-[#A6ABB8] shrink-0">微調</span>
+            <div className="px-2.5 py-2 rounded-xl bg-white/[0.04] border border-white/[0.08] flex items-center justify-between gap-1.5">
+              <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[#F4F5F7] truncate">
+                <SlidersHorizontal className="w-3 h-3 shrink-0 text-[#C5C9D4]" strokeWidth={1.85} aria-hidden="true" />
+                <span>本機調整</span>
+              </span>
+              <span className="text-[11px] text-[#A6ABB8] shrink-0">微調</span>
+            </div>
           </div>
-        </div>
+        )}
       </div>
 
       {/* Personal Cutout Sticker Collection ("我的去背貼圖") */}
@@ -90,7 +92,9 @@ export function StickerPanel({
             </div>
             <p className="text-xs font-semibold text-[#F4F5F7]">{COPY.cutout.emptyTitle}</p>
             <p className="text-[11px] leading-relaxed text-[#A6ABB8] max-w-[24ch]">
-              選擇照片後可自由使用雲端快速或本機調整去背，完成後自動收藏於此。
+              {ENABLE_LOCAL_CUTOUT_MODEL
+                ? '選擇照片後可自由使用雲端快速或本機調整去背，完成後自動收藏於此。'
+                : '選擇照片一鍵自動去背並加上貼紙描邊，完成後自動收藏於此。'}
             </p>
           </div>
         ) : (

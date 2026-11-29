@@ -6,6 +6,7 @@ import {
   type MouseEvent,
 } from 'react';
 import { Loader2, MousePointerClick, X } from 'lucide-react';
+import { ENABLE_LOCAL_CUTOUT_MODEL } from '../config/model-config';
 import { compositeSticker, extractAlphaMaskCandidate } from '../services/mask-compositor';
 import type {
   CutoutEngine,
@@ -397,7 +398,11 @@ export function CutoutCanvasStage({
         <div className="pointer-events-none hidden md:flex absolute inset-x-0 bottom-4 justify-center px-4">
           <div className="px-3.5 py-2 rounded-full bg-[#13151B]/88 backdrop-blur-md border border-white/14 flex items-center gap-2 text-xs text-[#C5C9D4] shadow-lg">
             <span className="w-1.5 h-1.5 rounded-full bg-[#F4F5F7]" aria-hidden="true" />
-            <span>原圖預覽中 — 請於右側選擇「雲端快速」或「本機調整」</span>
+            <span>
+              {ENABLE_LOCAL_CUTOUT_MODEL
+                ? '原圖預覽中 — 請於右側選擇「雲端快速」或「本機調整」'
+                : '原圖預覽中 — 確認照片後點擊右側「開始自動去背」'}
+            </span>
           </div>
         </div>
       )}
@@ -428,7 +433,9 @@ export function CutoutCanvasStage({
                 ? '正在準備圖片…'
                 : status === 'decoding-mask'
                   ? '更新範圍中…'
-                  : '雲端快速去背中…'}
+                  : ENABLE_LOCAL_CUTOUT_MODEL
+                    ? '雲端快速去背中…'
+                    : '正在自動去背中…'}
             </span>
             {onCancelProcessing && status !== 'decoding-mask' && (
               <button

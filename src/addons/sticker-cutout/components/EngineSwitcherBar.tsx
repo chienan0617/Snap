@@ -1,4 +1,5 @@
 import { ArrowRight, Check, Cloud, RefreshCw, Scissors } from 'lucide-react';
+import { ENABLE_LOCAL_CUTOUT_MODEL } from '../config/model-config';
 import type { CutoutEngine } from '../types/cutout.types';
 
 export interface EngineSwitcherBarProps {
@@ -23,10 +24,71 @@ export function EngineSwitcherBar({
   onRerunCloudflare,
 }: EngineSwitcherBarProps) {
   const cloudActive = hasStarted && engine === 'cloudflare-auto';
-  const samActive = hasStarted && engine === 'local-sam2';
+  const samActive = ENABLE_LOCAL_CUTOUT_MODEL && hasStarted && engine === 'local-sam2';
 
-  const cloudBadge = hasCloudCachedResult ? '已生成' : '自動去背';
+  const cloudBadge = hasCloudCachedResult ? '已完成' : '自動去背';
   const localBadge = samActive ? '使用中' : '點選微調';
+
+  // Single-choice UI when local model is disabled (no mention of local mode or unavailable state)
+  if (!ENABLE_LOCAL_CUTOUT_MODEL) {
+    if (layout === 'grid') {
+      return (
+        <button
+          type="button"
+          disabled={disabled}
+          onClick={onStartCloudflare}
+          className="w-full min-h-[50px] px-5 rounded-full btn-primary-ivory text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer disabled:opacity-45"
+        >
+          <Scissors className="w-4 h-4 shrink-0" strokeWidth={2.1} aria-hidden="true" />
+          <span>{hasCloudCachedResult ? '檢視去背結果' : '開始自動去背'}</span>
+        </button>
+      );
+    }
+
+    return (
+      <div className="space-y-2">
+        {!cloudActive ? (
+          <button
+            type="button"
+            disabled={disabled}
+            onClick={onStartCloudflare}
+            className="w-full min-h-[48px] px-4 rounded-2xl btn-primary-ivory text-[13px] font-semibold flex items-center justify-center gap-2 cursor-pointer disabled:opacity-45"
+          >
+            <Scissors className="w-4 h-4 shrink-0" strokeWidth={2.1} aria-hidden="true" />
+            <span>{hasCloudCachedResult ? '檢視去背結果' : '開始自動去背'}</span>
+          </button>
+        ) : (
+          <div className="p-3.5 rounded-2xl bg-white/[0.06] border border-white/14 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <span className="w-8 h-8 rounded-xl bg-white/[0.1] border border-white/14 flex items-center justify-center text-[#F4F5F7] shrink-0">
+                <Check className="w-4 h-4" strokeWidth={2.2} aria-hidden="true" />
+              </span>
+              <div className="min-w-0">
+                <div className="text-[13px] font-semibold text-[#F4F5F7] leading-tight truncate">
+                  自動去背完成
+                </div>
+                <div className="text-[11px] text-[#A6ABB8] mt-0.5">
+                  可在下方微調描邊與邊緣羽化
+                </div>
+              </div>
+            </div>
+
+            {onRerunCloudflare && (
+              <button
+                type="button"
+                disabled={disabled}
+                onClick={onRerunCloudflare}
+                className="shrink-0 min-h-[34px] px-3 rounded-full glass-capsule text-[11px] font-medium text-[#F4F5F7] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-40"
+              >
+                <RefreshCw className="w-3 h-3" strokeWidth={1.9} aria-hidden="true" />
+                <span>重跑</span>
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+    );
+  }
 
   if (layout === 'grid') {
     return (

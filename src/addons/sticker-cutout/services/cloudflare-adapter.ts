@@ -1,5 +1,5 @@
 import { explainFetchFailure } from '../../../services/debugLogger';
-import { STICKER_CUTOUT_CONFIG } from '../config/model-config';
+import { ENABLE_LOCAL_CUTOUT_MODEL, STICKER_CUTOUT_CONFIG } from '../config/model-config';
 import type { CloudflareQuotaInfo, CutoutError } from '../types/cutout.types';
 
 export class CloudflareAdapterError extends Error {
@@ -96,13 +96,16 @@ export async function removeBackgroundViaCloudflare(
   fetchImpl: typeof fetch = fetch,
   timeoutMs: number = STICKER_CUTOUT_CONFIG.cloudflareTimeoutMs,
 ): Promise<CloudflareRemoveBgOutcome> {
+  const fallbackSuggestion = ENABLE_LOCAL_CUTOUT_MODEL ? ('local-sam2' as const) : undefined;
   const base = apiBaseUrl.trim().replace(/\/+$/, '');
   if (!base) {
     throw new CloudflareAdapterError({
       code: 'CLOUDFLARE_API_ERROR',
-      message: '雲端快速服務尚未設定完成，建議改用「本機調整」。',
+      message: ENABLE_LOCAL_CUTOUT_MODEL
+        ? '雲端快速服務尚未設定完成，建議改用「本機調整」。'
+        : '去背服務尚未設定完成，請稍後再試。',
       recoverable: true,
-      suggestEngine: 'local-sam2',
+      suggestEngine: fallbackSuggestion,
       stage: 'cloudflare-adapter -> config',
       reason: '缺少 VITE_CAS_API_BASE_URL 環境變數',
     });
@@ -180,9 +183,11 @@ export async function removeBackgroundViaCloudflare(
       if (res.status === 429 || serverCode === 'RATE_LIMITED') {
         throw new CloudflareAdapterError({
           code: 'CLOUDFLARE_QUOTA_EXCEEDED',
-          message: '今日「雲端快速」使用次數已達上限，請改用「本機調整」繼續去背。',
+          message: ENABLE_LOCAL_CUTOUT_MODEL
+            ? '今日「雲端快速」使用次數已達上限，請改用「本機調整」繼續去背。'
+            : '今日去背使用次數已達上限，請明天再試。',
           recoverable: true,
-          suggestEngine: 'local-sam2',
+          suggestEngine: fallbackSuggestion,
           stage: serverStage ? `Worker / ${serverStage}` : 'POST /photoStudio/removeBg',
           reason: serverMessage ?? 'HTTP 429 RATE_LIMITED',
           url,
@@ -194,18 +199,24 @@ export async function removeBackgroundViaCloudflare(
 
       const message =
         res.status === 503 || serverCode === 'QUOTA_EXCEEDED'
-          ? '「雲端快速」目前使用量已滿，請改用「本機調整」繼續去背。'
+          ? ENABLE_LOCAL_CUTOUT_MODEL
+            ? '「雲端快速」目前使用量已滿，請改用「本機調整」繼續去背。'
+            : '去背服務目前使用量已滿，請稍後再試。'
           : res.status === 413 || serverCode === 'PAYLOAD_TOO_LARGE'
-            ? '上傳圖片超過 10 MB 限制，建議縮小圖片或改用「本機調整」。'
+            ? ENABLE_LOCAL_CUTOUT_MODEL
+              ? '上傳圖片超過 10 MB 限制，建議縮小圖片或改用「本機調整」。'
+              : '上傳圖片超過 10 MB 限制，請縮小圖片後再試。'
             : res.status === 400 || serverCode === 'INVALID_IMAGE'
               ? '圖片格式不支援，請改選 JPG、PNG 或 WebP。'
-              : '「雲端快速」暫時無法使用，建議重試或改用「本機調整」。';
+              : ENABLE_LOCAL_CUTOUT_MODEL
+                ? '「雲端快速」暫時無法使用，建議重試或改用「本機調整」。'
+                : '去背服務暫時無法使用，請稍後重試。';
 
       throw new CloudflareAdapterError({
         code: 'CLOUDFLARE_API_ERROR',
         message,
         recoverable: true,
-        suggestEngine: 'local-sam2',
+        suggestEngine: fallbackSuggestion,
         stage: serverStage ? `Worker / ${serverStage}` : 'POST /photoStudio/removeBg',
         reason: [
           `HTTP ${res.status}`,
@@ -226,9 +237,11 @@ export async function removeBackgroundViaCloudflare(
     if (!contentType.startsWith('image/')) {
       throw new CloudflareAdapterError({
         code: 'CLOUDFLARE_API_ERROR',
-        message: '伺服器回傳格式異常，建議重試或改用「本機調整」。',
+        message: ENABLE_LOCAL_CUTOUT_MODEL
+          ? '伺服器回傳格式異常，建議重試或改用「本機調整」。'
+          : '伺服器回傳格式異常，請稍後重試。',
         recoverable: true,
-        suggestEngine: 'local-sam2',
+        suggestEngine: fallbackSuggestion,
         stage: 'POST /photoStudio/removeBg',
         reason: `Unexpected Content-Type: ${contentType || '(empty)'}`,
         url,
@@ -261,10 +274,14 @@ export async function removeBackgroundViaCloudflare(
     throw new CloudflareAdapterError({
       code: 'CLOUDFLARE_API_ERROR',
       message: timedOut
-        ? '「雲端快速」等待逾時，可重試或改用「本機調整」（免上傳即可處理）。'
-        : '「雲端快速」網路連線失敗，可重試或改用「本機調整」。',
+        ? ENABLE_LOCAL_CUTOUT_MODEL
+          ? '「雲端快速」等待逾時，可重試或改用「本機調整」（免上傳即可處理）。'
+          : '去背等待逾時，請檢查網路後重試。'
+        : ENABLE_LOCAL_CUTOUT_MODEL
+          ? '「雲端快速」網路連線失敗，可重試或改用「本機調整」。'
+          : '網路連線失敗，請檢查網路後重試。',
       recoverable: true,
-      suggestEngine: 'local-sam2',
+      suggestEngine: fallbackSuggestion,
       stage: timedOut ? 'POST /photoStudio/removeBg (Timeout)' : 'POST /photoStudio/removeBg (Network)',
       reason,
       url,

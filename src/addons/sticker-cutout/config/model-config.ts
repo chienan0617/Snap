@@ -1,5 +1,11 @@
 import type { CutoutEngine, StickerPostProcessOptions } from '../types/cutout.types';
 
+/**
+ * Master frontend feature flag for the local SAM 2.1 interactive cutout model.
+ * Keep `false` to lock the frontend UI/UX and runtime strictly to the Cloudflare AI service.
+ */
+export const ENABLE_LOCAL_CUTOUT_MODEL = false as boolean;
+
 export const DEFAULT_HF_SAM2_MODEL_ID = 'onnx-community/sam2.1-hiera-tiny-ONNX';
 export const ENGINE_PREFERENCE_STORAGE_KEY = 'ca_studio:sticker_engine';
 
@@ -59,6 +65,9 @@ export function getApiBaseUrl(): string {
 }
 
 export function loadSavedEnginePreference(fallback: CutoutEngine = STICKER_CUTOUT_CONFIG.defaultEngine): CutoutEngine {
+  if (!ENABLE_LOCAL_CUTOUT_MODEL) {
+    return 'cloudflare-auto';
+  }
   try {
     if (typeof localStorage === 'undefined') return fallback;
     const raw = localStorage.getItem(ENGINE_PREFERENCE_STORAGE_KEY);

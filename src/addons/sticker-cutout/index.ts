@@ -1,4 +1,5 @@
 import { lazy } from 'react';
+export { ENABLE_LOCAL_CUTOUT_MODEL } from './config/model-config';
 
 export const LazyStickerCutoutModal = lazy(() =>
   import('./components/StickerCutoutModal').then((m) => ({

@@ -39,6 +39,7 @@ import {
   X,
   type LucideIcon,
 } from 'lucide-react';
+import { ENABLE_LOCAL_CUTOUT_MODEL } from '../../addons/sticker-cutout';
 import { COPY } from '../../constants/copy.zh-TW';
 import { dataUrlToBlob } from '../../engine/cutoutProcessor';
 import { hasActiveAdjustments } from '../../engine/filterPipeline';
@@ -682,12 +683,16 @@ export function MobileToolHud({
                 <h2 className="text-[15px] font-semibold text-[#F4F5F7] truncate">
                   {COPY.tools.sticker}
                 </h2>
-                <span className="px-2 py-0.5 rounded-full bg-white/[0.1] border border-white/16 text-[11px] text-[#E6E8EE] shrink-0">
-                  雲端快速 · 本機調整
-                </span>
+                {ENABLE_LOCAL_CUTOUT_MODEL && (
+                  <span className="px-2 py-0.5 rounded-full bg-white/[0.1] border border-white/16 text-[11px] text-[#E6E8EE] shrink-0">
+                    雲端快速 · 本機調整
+                  </span>
+                )}
               </div>
               <p className="text-[11px] text-[#C5C9D4] mt-0.5">
-                選好照片後可自由選擇雲端快速或本機調整
+                {ENABLE_LOCAL_CUTOUT_MODEL
+                  ? '選好照片後可自由選擇雲端快速或本機調整'
+                  : '選好照片一鍵自動去背並加上貼紙描邊'}
               </p>
             </div>
 
@@ -746,7 +751,9 @@ export function MobileToolHud({
                 </div>
                 <p className="text-xs font-semibold text-[#F4F5F7]">{COPY.cutout.emptyTitle}</p>
                 <p className="text-[11px] leading-relaxed text-[#C5C9D4] max-w-[30ch]">
-                  支援雲端快速去背與本機調整點選微調，完成後自動收藏於此隨時取用。
+                  {ENABLE_LOCAL_CUTOUT_MODEL
+                    ? '支援雲端快速去背與本機調整點選微調，完成後自動收藏於此隨時取用。'
+                    : '選擇照片即可一鍵自動去背並加上描邊，完成後自動收藏於此隨時取用。'}
                 </p>
               </div>
             ) : (

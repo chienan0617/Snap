@@ -14,6 +14,7 @@ import {
   Terminal,
   X,
 } from 'lucide-react';
+import { ENABLE_LOCAL_CUTOUT_MODEL } from '../config/model-config';
 import { useStickerCutout } from '../hooks/useStickerCutout';
 import type { StickerCutoutModalProps } from '../types/cutout.types';
 import { CutoutCanvasStage } from './CutoutCanvasStage';
@@ -83,12 +84,15 @@ function StickerCutoutSession({
     (state.status === 'cloud-processing' || state.status === 'encoding-image');
 
   const isSamInteractive =
+    ENABLE_LOCAL_CUTOUT_MODEL &&
     state.hasStarted &&
     state.engine === 'local-sam2' &&
     (state.status === 'ready' || state.status === 'decoding-mask');
 
   const primaryCtaLabel = !state.hasStarted
-    ? '請先選擇去背方式'
+    ? ENABLE_LOCAL_CUTOUT_MODEL
+      ? '請先選擇去背方式'
+      : '請先點擊上方開始去背'
     : state.engine === 'local-sam2' && !state.activeMask && state.status === 'ready'
       ? '請先點擊圖片中的主體'
       : replacePipId
@@ -99,8 +103,12 @@ function StickerCutoutSession({
     ? '原圖預覽 · 尚未開始'
     : state.engine === 'cloudflare-auto'
       ? state.status === 'cloud-ready'
-        ? '雲端快速 · 去背完成'
-        : '雲端快速'
+        ? ENABLE_LOCAL_CUTOUT_MODEL
+          ? '雲端快速 · 去背完成'
+          : '自動去背完成'
+        : ENABLE_LOCAL_CUTOUT_MODEL
+          ? '雲端快速'
+          : '自動去背中'
       : '本機調整';
 
   const handleDownloadPng = async () => {
@@ -188,7 +196,7 @@ function StickerCutoutSession({
             <span>重新嘗試</span>
           </button>
 
-          {err.suggestEngine && err.suggestEngine !== state.engine && (
+          {ENABLE_LOCAL_CUTOUT_MODEL && err.suggestEngine && err.suggestEngine !== state.engine && (
             <button
               type="button"
               onClick={() => {
@@ -250,17 +258,23 @@ function StickerCutoutSession({
           </button>
 
           {state.hasStarted ? (
-            <button
-              type="button"
-              onClick={() => {
-                setMobileStyleOpen(false);
-                actions.resetToModePicker();
-              }}
-              className="min-h-[36px] px-3.5 rounded-full bg-white/[0.08] border border-white/14 flex items-center gap-1.5 text-xs font-medium text-[#F4F5F7] cursor-pointer"
-            >
-              <span className="truncate max-w-[180px]">{statusBadgeText}</span>
-              <ArrowRightLeft className="w-3 h-3 text-[#A6ABB8] shrink-0" strokeWidth={1.9} aria-hidden="true" />
-            </button>
+            ENABLE_LOCAL_CUTOUT_MODEL ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileStyleOpen(false);
+                  actions.resetToModePicker();
+                }}
+                className="min-h-[36px] px-3.5 rounded-full bg-white/[0.08] border border-white/14 flex items-center gap-1.5 text-xs font-medium text-[#F4F5F7] cursor-pointer"
+              >
+                <span className="truncate max-w-[180px]">{statusBadgeText}</span>
+                <ArrowRightLeft className="w-3 h-3 text-[#A6ABB8] shrink-0" strokeWidth={1.9} aria-hidden="true" />
+              </button>
+            ) : (
+              <div className="min-h-[36px] px-3.5 rounded-full bg-white/[0.08] border border-white/14 flex items-center gap-1.5 text-xs font-medium text-[#F4F5F7]">
+                <span className="truncate max-w-[180px]">{statusBadgeText}</span>
+              </div>
+            )
           ) : (
             <div className="flex items-center gap-1.5 text-[13px] font-semibold text-[#F4F5F7]">
               <Scissors className="w-3.5 h-3.5" strokeWidth={1.9} aria-hidden="true" />
@@ -359,7 +373,8 @@ function StickerCutoutSession({
           )}
 
           {/* SAM 2.1 First-Time Weight Download Overlay */}
-          {state.hasStarted &&
+          {ENABLE_LOCAL_CUTOUT_MODEL &&
+            state.hasStarted &&
             state.engine === 'local-sam2' &&
             state.status === 'loading-model' && (
               <ModelLoadingOverlay
@@ -383,7 +398,9 @@ function StickerCutoutSession({
                 </span>
               </div>
               <p className="text-[11px] text-[#A6ABB8] mt-0.5">
-                自由選擇雲端快速或本機調整
+                {ENABLE_LOCAL_CUTOUT_MODEL
+                  ? '自由選擇雲端快速或本機調整'
+                  : '一鍵自動去除背景並自訂貼紙描邊'}
               </p>
             </div>
 
@@ -404,7 +421,7 @@ function StickerCutoutSession({
             <section className="space-y-2.5">
               <div className="flex items-center justify-between">
                 <h3 className="text-[11px] font-semibold tracking-wide text-[#C5C9D4]">
-                  去背方式
+                  {ENABLE_LOCAL_CUTOUT_MODEL ? '去背方式' : '自動去背'}
                 </h3>
                 {!state.hasStarted && (
                   <span className="text-[11px] text-[#A6ABB8]">點擊後才會開始</span>
@@ -490,11 +507,13 @@ function StickerCutoutSession({
           aria-label="貼圖去背操作面板"
           className="flex md:hidden flex-col rounded-t-[28px] glass-sheet px-4 pt-3 pb-4 safe-bottom shrink-0 space-y-3"
         >
-          {/* Phase 1: Explicit Mode Picker (Zero Auto-Execution!) */}
+          {/* Phase 1: Explicit Start / Mode Picker (Zero Auto-Execution!) */}
           {!state.hasStarted && !state.error && (
             <>
               <div className="flex items-baseline justify-between gap-2">
-                <h3 className="text-[14px] font-semibold text-[#F4F5F7]">選擇去背方式</h3>
+                <h3 className="text-[14px] font-semibold text-[#F4F5F7]">
+                  {ENABLE_LOCAL_CUTOUT_MODEL ? '選擇去背方式' : '確認照片後開始去背'}
+                </h3>
                 <span className="text-[11px] text-[#A6ABB8]">點選後開始處理</span>
               </div>
 
@@ -516,12 +535,16 @@ function StickerCutoutSession({
               <div className="min-w-0">
                 <div className="text-xs font-semibold text-[#F4F5F7]">
                   {state.status === 'cloud-processing'
-                    ? '雲端快速正在處理中…'
+                    ? ENABLE_LOCAL_CUTOUT_MODEL
+                      ? '雲端快速正在處理中…'
+                      : '正在自動去背中…'
                     : '正在準備本機調整工具…'}
                 </div>
                 <p className="text-[11px] text-[#A6ABB8] mt-0.5">
                   {state.status === 'cloud-processing'
-                    ? '網路較慢時可隨時取消改用本機調整'
+                    ? ENABLE_LOCAL_CUTOUT_MODEL
+                      ? '網路較慢時可隨時取消改用本機調整'
+                      : '網路較慢時可隨時取消返回預覽'
                     : '準備完成後即可點擊畫面保留或排除區域'}
                 </p>
               </div>
@@ -530,7 +553,7 @@ function StickerCutoutSession({
                 onClick={actions.resetToModePicker}
                 className="shrink-0 min-h-[44px] px-4 rounded-full glass-capsule text-xs font-medium text-[#F4F5F7] cursor-pointer"
               >
-                取消重選
+                {ENABLE_LOCAL_CUTOUT_MODEL ? '取消重選' : '取消'}
               </button>
             </div>
           )}
@@ -541,7 +564,7 @@ function StickerCutoutSession({
           {/* Phase 4: Active Editing & Export Dock */}
           {state.hasStarted && !isProcessingPhase && state.status !== 'loading-model' && !state.error && (
             <>
-              {state.engine === 'local-sam2' && (
+              {ENABLE_LOCAL_CUTOUT_MODEL && state.engine === 'local-sam2' && (
                 <Sam2RefinementDock
                   activePointLabel={state.activePointLabel}
                   onPointLabelChange={actions.setActivePointLabel}
@@ -555,7 +578,7 @@ function StickerCutoutSession({
                 />
               )}
 
-              {/* Compact Style Drawer Trigger + Quick Engine Switch */}
+              {/* Compact Style Drawer Trigger (+ Quick Engine Switch when local mode enabled) */}
               <div className="flex items-center gap-2">
                 <button
                   type="button"
@@ -583,21 +606,23 @@ function StickerCutoutSession({
                   )}
                 </button>
 
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMobileStyleOpen(false);
-                    if (state.engine === 'cloudflare-auto') {
-                      void actions.startLocalSam2();
-                    } else {
-                      void actions.startCloudflareCutout();
-                    }
-                  }}
-                  className="shrink-0 min-h-[44px] px-3.5 rounded-2xl bg-white/[0.08] border border-white/14 text-xs font-medium text-[#F4F5F7] flex items-center gap-1.5 cursor-pointer"
-                >
-                  <ArrowRightLeft className="w-3.5 h-3.5" strokeWidth={1.85} aria-hidden="true" />
-                  <span>{state.engine === 'cloudflare-auto' ? '本機調整' : '雲端快速'}</span>
-                </button>
+                {ENABLE_LOCAL_CUTOUT_MODEL && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileStyleOpen(false);
+                      if (state.engine === 'cloudflare-auto') {
+                        void actions.startLocalSam2();
+                      } else {
+                        void actions.startCloudflareCutout();
+                      }
+                    }}
+                    className="shrink-0 min-h-[44px] px-3.5 rounded-2xl bg-white/[0.08] border border-white/14 text-xs font-medium text-[#F4F5F7] flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <ArrowRightLeft className="w-3.5 h-3.5" strokeWidth={1.85} aria-hidden="true" />
+                    <span>{state.engine === 'cloudflare-auto' ? '本機調整' : '雲端快速'}</span>
+                  </button>
+                )}
               </div>
 
               {mobileStyleOpen && canExport && (
