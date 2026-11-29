@@ -375,26 +375,28 @@ export function StudioShell() {
       {/* Unified Traditional Chinese IME Text Editor Overlay */}
       <ImeTextOverlay isMobile={isMobile} />
 
-      {/* Lazy-loaded Dual-Engine SAM 2.1 + Cloudflare Sticker Cutout Add-on */}
-      <Suspense fallback={null}>
-        <LazyStickerCutoutModal
-          isOpen={Boolean(cutoutModalSession)}
-          sourceImage={cutoutModalSession?.sourceBlob ?? null}
-          replacePipId={cutoutModalSession?.replacePipId}
-          onClose={closeCutoutModal}
-          onStickerCreated={handleStickerCreated}
-          onSaveOnly={handleSaveCutoutOnly}
-          onQuotaUpdated={(q) =>
-            setCutoutQuota({
-              limit: q.limit,
-              used: q.used,
-              remaining: q.remaining,
-              resetAt: q.resetAt ?? '',
-            })
-          }
-          onOpenDebugLogs={() => setDebugDrawerOpen(true)}
-        />
-      </Suspense>
+      {/* Lazy-loaded Dual-Engine SAM 2.1 + Cloudflare Sticker Cutout Add-on (mounted strictly on demand) */}
+      {cutoutModalSession && (
+        <Suspense fallback={null}>
+          <LazyStickerCutoutModal
+            isOpen={true}
+            sourceImage={cutoutModalSession.sourceBlob}
+            replacePipId={cutoutModalSession.replacePipId}
+            onClose={closeCutoutModal}
+            onStickerCreated={handleStickerCreated}
+            onSaveOnly={handleSaveCutoutOnly}
+            onQuotaUpdated={(q) =>
+              setCutoutQuota({
+                limit: q.limit,
+                used: q.used,
+                remaining: q.remaining,
+                resetAt: q.resetAt ?? '',
+              })
+            }
+            onOpenDebugLogs={() => setDebugDrawerOpen(true)}
+          />
+        </Suspense>
+      )}
 
       {/* Export Modal with live watermarked preview */}
       <ExportModal />
