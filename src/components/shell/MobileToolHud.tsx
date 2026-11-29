@@ -657,43 +657,48 @@ export function MobileToolHud({
     );
   }
 
-  // 4. PURE CUTOUT STICKERS FROSTED SHEET (High-contrast blurred sheet dedicated to AI cutouts)
+  // 4. PURE CUTOUT STICKERS FROSTED SHEET (High-contrast blurred sheet dedicated to dual-engine cutouts)
   if (activeTool === 'sticker') {
     return (
       <>
         <div
           aria-hidden="true"
           onClick={closeTool}
-          className="fixed inset-0 z-[35] bg-black/16 animate-backdrop-in"
+          className="fixed inset-0 z-[35] bg-black/20 animate-backdrop-in"
         />
 
         <div
           role="region"
           aria-label="去背貼圖面板"
-          className="fixed inset-x-0 bottom-0 z-40 rounded-t-[28px] glass-sheet px-4 pt-2.5 pb-4 safe-bottom flex flex-col gap-3.5 max-h-[64dvh] animate-sheet-up"
+          className="fixed inset-x-0 bottom-0 z-40 rounded-t-[28px] glass-sheet px-4 pt-2.5 pb-4 safe-bottom flex flex-col gap-3.5 max-h-[66dvh] animate-sheet-up"
         >
           {/* Grab indicator */}
           <div aria-hidden="true" className="w-9 h-1 rounded-full bg-white/25 mx-auto shrink-0" />
 
-          {/* Sheet Header: Title + Quota Pill + Close */}
+          {/* Sheet Header: Title + Dual-Engine Cue + Close */}
           <div className="flex items-center justify-between gap-2 shrink-0">
-            <div className="flex items-center gap-2 min-w-0">
-              <Sticker className="w-4 h-4 text-[#F4F5F7] shrink-0" strokeWidth={1.85} aria-hidden="true" />
-              <h2 className="text-[15px] font-semibold text-[#F4F5F7] truncate">
-                {COPY.tools.sticker}
-              </h2>
-              {cutoutQuota && (
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <Sticker className="w-4 h-4 text-[#F4F5F7] shrink-0" strokeWidth={1.85} aria-hidden="true" />
+                <h2 className="text-[15px] font-semibold text-[#F4F5F7] truncate">
+                  {COPY.tools.sticker}
+                </h2>
                 <span className="px-2 py-0.5 rounded-full bg-white/[0.1] border border-white/16 font-numeric text-[11px] text-[#E6E8EE] shrink-0">
-                  {COPY.cutout.quotaLabel} {cutoutQuota.remaining}/{cutoutQuota.limit}
+                  {cutoutQuota
+                    ? `雲端 ${cutoutQuota.remaining}/${cutoutQuota.limit} · 本機免費`
+                    : '雲端自動 · 本機免費'}
                 </span>
-              )}
+              </div>
+              <p className="text-[11px] text-[#C5C9D4] mt-0.5">
+                選好照片後可自由決定自動去背或手動點選
+              </p>
             </div>
 
             <button
               type="button"
               aria-label="關閉貼圖"
               onClick={closeTool}
-              className="w-9 h-9 rounded-full bg-white/[0.1] hover:bg-white/[0.18] border border-white/18 flex items-center justify-center text-[#F4F5F7] cursor-pointer shrink-0"
+              className="w-10 h-10 rounded-full bg-white/[0.1] hover:bg-white/[0.18] border border-white/18 flex items-center justify-center text-[#F4F5F7] cursor-pointer shrink-0"
             >
               <X className="w-4 h-4" strokeWidth={2} aria-hidden="true" />
             </button>
@@ -707,7 +712,7 @@ export function MobileToolHud({
               className="flex-1 min-h-[46px] px-4 rounded-2xl btn-primary-ivory text-[13px] font-semibold flex items-center justify-center gap-2 cursor-pointer"
             >
               <Scissors className="w-4 h-4 shrink-0" strokeWidth={2} aria-hidden="true" />
-              <span>{COPY.cutout.createButton}</span>
+              <span>選照片製作</span>
             </button>
 
             {doc.photoSrc && (
@@ -723,13 +728,13 @@ export function MobileToolHud({
                 className="shrink-0 min-h-[46px] px-3.5 rounded-2xl bg-white/[0.1] hover:bg-white/[0.16] border border-white/18 text-xs font-medium text-[#F4F5F7] flex items-center justify-center gap-1.5 cursor-pointer"
               >
                 <Crop className="w-3.5 h-3.5 shrink-0" strokeWidth={1.85} aria-hidden="true" />
-                <span>{COPY.cutout.fromCanvasButton}</span>
+                <span>裁切目前照片</span>
               </button>
             )}
           </div>
 
           {/* Personal Reusable Cutout Stickers Gallery */}
-          <div className="flex-1 min-h-0 flex flex-col gap-2">
+          <div className="flex-1 min-h-0 flex flex-col gap-2 pt-2 border-t border-white/[0.1]">
             <div className="flex items-center justify-between text-xs shrink-0">
               <span className="font-semibold text-[#F4F5F7]">{COPY.cutout.myCutoutsTitle}</span>
               <span className="font-numeric text-[11px] text-[#C5C9D4]">
@@ -738,13 +743,13 @@ export function MobileToolHud({
             </div>
 
             {cutoutLibrary.length === 0 ? (
-              <div className="rounded-2xl bg-white/[0.06] border border-white/14 px-4 py-6 flex flex-col items-center text-center gap-2">
+              <div className="rounded-2xl bg-white/[0.06] border border-white/14 px-4 py-5 flex flex-col items-center text-center gap-2">
                 <div className="w-10 h-10 rounded-2xl bg-white/[0.08] border border-white/16 flex items-center justify-center text-[#F4F5F7]">
                   <Sticker className="w-5 h-5" strokeWidth={1.75} aria-hidden="true" />
                 </div>
                 <p className="text-xs font-semibold text-[#F4F5F7]">{COPY.cutout.emptyTitle}</p>
                 <p className="text-[11px] leading-relaxed text-[#C5C9D4] max-w-[30ch]">
-                  {COPY.cutout.emptySubtitle}
+                  支援一鍵去背與免費本機 SAM 2.1 手動點選，完成後自動收藏於此隨時取用。
                 </p>
               </div>
             ) : (
@@ -782,9 +787,9 @@ export function MobileToolHud({
                         void onRemoveCutoutFromLibrary(item.id);
                         showToast(COPY.cutout.deletedFromLibrary);
                       }}
-                      className="absolute top-1 right-1 w-5 h-5 rounded-full bg-[#0B0C10]/85 border border-white/25 text-white flex items-center justify-center cursor-pointer"
+                      className="absolute top-1 right-1 w-6 h-6 rounded-full bg-[#0B0C10]/85 border border-white/25 text-white flex items-center justify-center cursor-pointer"
                     >
-                      <X className="w-2.5 h-2.5" strokeWidth={2.2} aria-hidden="true" />
+                      <X className="w-3 h-3" strokeWidth={2.2} aria-hidden="true" />
                     </button>
                   </div>
                 ))}

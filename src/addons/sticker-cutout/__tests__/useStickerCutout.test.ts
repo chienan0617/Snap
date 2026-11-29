@@ -47,6 +47,54 @@ class MockSam2Worker {
   };
 }
 
+function createMockSourceImage(): HTMLImageElement {
+  const sourceImg = {
+    complete: true,
+    naturalWidth: 200,
+    naturalHeight: 200,
+    width: 200,
+    height: 200,
+  } as HTMLImageElement;
+  Object.setPrototypeOf(sourceImg, HTMLImageElement.prototype);
+  return sourceImg;
+}
+
+function mockJsdomCanvas() {
+  const origCreate = document.createElement.bind(document);
+  return vi.spyOn(document, 'createElement').mockImplementation((tag: string) => {
+    if (tag.toLowerCase() !== 'canvas') return origCreate(tag);
+    const state = { width: 100, height: 100 };
+    const ctx = {
+      imageSmoothingEnabled: true,
+      imageSmoothingQuality: 'high',
+      drawImage: vi.fn(),
+      getImageData: (_x: number, _y: number, w: number, h: number) => ({
+        data: new Uint8ClampedArray(w * h * 4),
+        width: w,
+        height: h,
+      }),
+    };
+    return {
+      get width() {
+        return state.width;
+      },
+      set width(v: number) {
+        state.width = v;
+      },
+      get height() {
+        return state.height;
+      },
+      set height(v: number) {
+        state.height = v;
+      },
+      getContext: () => ctx,
+      toBlob: (cb: (blob: Blob | null) => void, type?: string) => {
+        cb(new Blob(['fake-image'], { type: type || 'image/webp' }));
+      },
+    } as unknown as HTMLCanvasElement;
+  });
+}
+
 describe('useStickerCutout state machine', () => {
   beforeEach(() => {
     localStorage.clear();
@@ -56,58 +104,19 @@ describe('useStickerCutout state machine', () => {
     vi.restoreAllMocks();
   });
 
-  it('handles engine switching, point add/undo/clear, granularity switch, stale decode rejection, crash fallback, and unmount cleanup', async () => {
+  it('never auto-executes Cloudflare AI or spawns SAM 2.1 on initial open (stays idle until explicit user start)', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(JSON.stringify({ remaining: 15, used: 0, limit: 15 }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    );
     const spawnedWorkers: MockSam2Worker[] = [];
-    const latestWorker = () => {
-      const w = spawnedWorkers[spawnedWorkers.length - 1];
-      if (!w) throw new Error('Expected worker instance');
-      return w;
-    };
+    const sourceImg = createMockSourceImage();
 
-    // Mock 2D Canvas getImageData for downscaleImageForEncoding in jsdom
-    const origCreate = document.createElement.bind(document);
-    vi.spyOn(document, 'createElement').mockImplementation((tag: string) => {
-      if (tag.toLowerCase() !== 'canvas') return origCreate(tag);
-      const state = { width: 100, height: 100 };
-      const ctx = {
-        imageSmoothingEnabled: true,
-        imageSmoothingQuality: 'high',
-        drawImage: vi.fn(),
-        getImageData: (_x: number, _y: number, w: number, h: number) => ({
-          data: new Uint8ClampedArray(w * h * 4),
-          width: w,
-          height: h,
-        }),
-      };
-      return {
-        get width() {
-          return state.width;
-        },
-        set width(v: number) {
-          state.width = v;
-        },
-        get height() {
-          return state.height;
-        },
-        set height(v: number) {
-          state.height = v;
-        },
-        getContext: () => ctx,
-      } as unknown as HTMLCanvasElement;
-    });
-
-    const sourceImg = {
-      complete: true,
-      naturalWidth: 200,
-      naturalHeight: 200,
-      width: 200,
-      height: 200,
-    } as HTMLImageElement;
-    Object.setPrototypeOf(sourceImg, HTMLImageElement.prototype);
-
-    const { result, unmount } = renderHook(() =>
+    const { result } = renderHook(() =>
       useStickerCutout(sourceImg, {
-        defaultEngine: 'local-sam2',
+        defaultEngine: 'cloudflare-auto',
         workerFactory: () => {
           const worker = new MockSam2Worker();
           spawnedWorkers.push(worker);
@@ -116,11 +125,60 @@ describe('useStickerCutout state machine', () => {
       }),
     );
 
-    // Wait for async INIT_MODEL -> MODEL_READY -> ENCODE_IMAGE -> IMAGE_ENCODED sequence
+    await waitFor(() => {
+      expect(result.current.state.sourceImageElement).toBe(sourceImg);
+    });
+
+    // Must remain calmly idle with zero workers spawned and zero POST /removeBg calls
+    expect(result.current.state.status).toBe('idle');
+    expect(result.current.state.hasStarted).toBe(false);
+    expect(spawnedWorkers.length).toBe(0);
+
+    const removeBgCalls = fetchSpy.mock.calls.filter(([input]) =>
+      String(input).includes('/removeBg'),
+    );
+    expect(removeBgCalls.length).toBe(0);
+  });
+
+  it('handles explicit SAM 2.1 start, point add/undo/clear, granularity switch, stale decode rejection, resetToModePicker, crash fallback, and unmount cleanup', async () => {
+    const spawnedWorkers: MockSam2Worker[] = [];
+    const latestWorker = () => {
+      const w = spawnedWorkers[spawnedWorkers.length - 1];
+      if (!w) throw new Error('Expected worker instance');
+      return w;
+    };
+
+    mockJsdomCanvas();
+    const sourceImg = createMockSourceImage();
+
+    const { result, unmount } = renderHook(() =>
+      useStickerCutout(sourceImg, {
+        defaultEngine: 'cloudflare-auto',
+        workerFactory: () => {
+          const worker = new MockSam2Worker();
+          spawnedWorkers.push(worker);
+          return worker as unknown as Worker;
+        },
+      }),
+    );
+
+    await waitFor(() => {
+      expect(result.current.state.sourceImageElement).toBe(sourceImg);
+    });
+    expect(result.current.state.status).toBe('idle');
+    expect(result.current.state.hasStarted).toBe(false);
+    expect(spawnedWorkers.length).toBe(0);
+
+    // Explicitly start Local SAM 2.1
+    act(() => {
+      void result.current.actions.startLocalSam2();
+    });
+
     await waitFor(() => {
       expect(result.current.state.status).toBe('ready');
     });
 
+    expect(result.current.state.hasStarted).toBe(true);
     expect(result.current.state.engine).toBe('local-sam2');
     expect(result.current.state.runtimeBackend).toBe('wasm');
 
@@ -144,7 +202,6 @@ describe('useStickerCutout state machine', () => {
       iouScore,
     });
 
-    // Latest result arrives first
     act(() => {
       firstWorker.emit({
         type: 'MASK_RESULT',
@@ -170,11 +227,24 @@ describe('useStickerCutout state machine', () => {
     expect(result.current.state.candidates.length).toBe(3);
     expect(result.current.state.selectedGranularity).toBe(1);
 
-    // Switch granularity manually (1 -> 2 -> 0)
+    // Switch granularity manually (1 -> 2)
     act(() => {
       result.current.actions.setSelectedGranularity(2);
     });
     expect(result.current.state.activeMask?.index).toBe(2);
+
+    // Return to mode picker and re-enter SAM 2.1 without re-spawning worker
+    act(() => {
+      result.current.actions.resetToModePicker();
+    });
+    expect(result.current.state.status).toBe('idle');
+    expect(result.current.state.hasStarted).toBe(false);
+
+    act(() => {
+      void result.current.actions.startLocalSam2();
+    });
+    expect(result.current.state.status).toBe('ready');
+    expect(spawnedWorkers.length).toBe(1);
 
     // Undo point & clear
     act(() => {

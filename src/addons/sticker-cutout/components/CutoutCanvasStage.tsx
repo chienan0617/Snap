@@ -5,7 +5,7 @@ import {
   useState,
   type MouseEvent,
 } from 'react';
-import { Loader2, MousePointerClick } from 'lucide-react';
+import { Loader2, MousePointerClick, X } from 'lucide-react';
 import { compositeSticker, extractAlphaMaskCandidate } from '../services/mask-compositor';
 import type {
   CutoutEngine,
@@ -18,6 +18,7 @@ import type {
 
 export interface CutoutCanvasStageProps {
   engine: CutoutEngine;
+  hasStarted: boolean;
   status: CutoutStatus;
   image: HTMLImageElement | null;
   activeMask: MaskCandidate | null;
@@ -25,7 +26,9 @@ export interface CutoutCanvasStageProps {
   points: PointPrompt[];
   activePointLabel: PointLabel;
   postProcessOptions: StickerPostProcessOptions;
+  comparingOriginal?: boolean;
   onAddPoint: (x: number, y: number, label: PointLabel) => void;
+  onCancelProcessing?: () => void;
   interactive: boolean;
 }
 
@@ -41,22 +44,25 @@ function fitRectContain(
   stageH: number,
   imgW: number,
   imgH: number,
+  padX: number,
+  padTop: number,
+  padBottom: number,
 ): DrawRect {
   const safeW = Math.max(1, imgW);
   const safeH = Math.max(1, imgH);
-  const pad = 12;
-  const availW = Math.max(40, stageW - pad * 2);
-  const availH = Math.max(40, stageH - pad * 2);
+  const availW = Math.max(48, stageW - padX * 2);
+  const availH = Math.max(48, stageH - padTop - padBottom);
   const scale = Math.min(availW / safeW, availH / safeH);
   const width = Math.round(safeW * scale);
   const height = Math.round(safeH * scale);
   const left = Math.round((stageW - width) / 2);
-  const top = Math.round((stageH - height) / 2);
+  const top = Math.round(padTop + (availH - height) / 2);
   return { left, top, width, height };
 }
 
 export function CutoutCanvasStage({
   engine,
+  hasStarted,
   status,
   image,
   activeMask,
@@ -64,7 +70,9 @@ export function CutoutCanvasStage({
   points,
   activePointLabel,
   postProcessOptions,
+  comparingOriginal = false,
   onAddPoint,
+  onCancelProcessing,
   interactive,
 }: CutoutCanvasStageProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -73,7 +81,7 @@ export function CutoutCanvasStage({
 
   const [stageSize, setStageSize] = useState<{ width: number; height: number }>({
     width: 640,
-    height: 360,
+    height: 420,
   });
   const [cloudStyledPreview, setCloudStyledPreview] = useState<HTMLImageElement | null>(null);
 
@@ -94,7 +102,7 @@ export function CutoutCanvasStage({
 
   // Generate live styled die-cut preview in Cloudflare Auto mode when outline/feather sliders move
   useEffect(() => {
-    if (engine !== 'cloudflare-auto' || !cloudPreviewImage) {
+    if (!hasStarted || engine !== 'cloudflare-auto' || !cloudPreviewImage) {
       queueMicrotask(() => setCloudStyledPreview(null));
       return;
     }
@@ -123,9 +131,15 @@ export function CutoutCanvasStage({
       cancelled = true;
       globalThis.clearTimeout(timer);
     };
-  }, [engine, cloudPreviewImage, postProcessOptions]);
+  }, [engine, hasStarted, cloudPreviewImage, postProcessOptions]);
 
-  // Render stage canvas whenever image, mask, preview, points, or stage dimensions update
+  const showCloudCutout =
+    hasStarted &&
+    engine === 'cloudflare-auto' &&
+    !comparingOriginal &&
+    Boolean(cloudPreviewImage);
+
+  // Render stage canvas whenever image, mask, preview, points, comparison, or stage dimensions update
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -138,8 +152,9 @@ export function CutoutCanvasStage({
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, stageSize.width, stageSize.height);
 
-    const activeVisual =
-      engine === 'cloudflare-auto'
+    const activeVisual = comparingOriginal
+      ? image
+      : showCloudCutout
         ? cloudStyledPreview ?? cloudPreviewImage ?? image
         : image;
 
@@ -150,24 +165,44 @@ export function CutoutCanvasStage({
 
     const imgW = activeVisual.naturalWidth || activeVisual.width || 1;
     const imgH = activeVisual.naturalHeight || activeVisual.height || 1;
-    const rect = fitRectContain(stageSize.width, stageSize.height, imgW, imgH);
+    const isDesktopStage = stageSize.width >= 520;
+    const padX = isDesktopStage ? 28 : 12;
+    const padTop = isDesktopStage ? 54 : 12;
+    const padBottom =
+      isDesktopStage && hasStarted && engine === 'local-sam2'
+        ? 78
+        : isDesktopStage
+          ? 44
+          : 14;
+
+    const rect = fitRectContain(stageSize.width, stageSize.height, imgW, imgH, padX, padTop, padBottom);
     drawRectRef.current = rect;
+
+    // Clean original photo preview (idle mode picker OR hold-to-compare)
+    if (!hasStarted || comparingOriginal) {
+      ctx.save();
+      ctx.shadowColor = 'rgba(0, 0, 0, 0.55)';
+      ctx.shadowBlur = 28;
+      ctx.shadowOffsetY = 10;
+      ctx.drawImage(activeVisual, rect.left, rect.top, rect.width, rect.height);
+      ctx.restore();
+      return;
+    }
 
     if (engine === 'cloudflare-auto') {
       ctx.save();
-      ctx.shadowColor = 'rgba(0, 0, 0, 0.58)';
-      ctx.shadowBlur = 22;
+      ctx.shadowColor = 'rgba(0, 0, 0, 0.62)';
+      ctx.shadowBlur = 24;
       ctx.shadowOffsetY = 8;
       ctx.drawImage(activeVisual, rect.left, rect.top, rect.width, rect.height);
       ctx.restore();
       return;
     }
 
-    // Local SAM 2.1 Mode: render base photo, darken unmasked area when mask exists, and draw mask contour
+    // Local SAM 2.1 Mode: render base photo, darken unmasked background, render live outline halo & pins
     ctx.drawImage(activeVisual, rect.left, rect.top, rect.width, rect.height);
 
     if (activeMask && activeMask.width > 0 && activeMask.height > 0) {
-      // Build offscreen mask canvas matching rect dimensions
       const maskOff = document.createElement('canvas');
       maskOff.width = activeMask.width;
       maskOff.height = activeMask.height;
@@ -185,20 +220,18 @@ export function CutoutCanvasStage({
         }
         mCtx.putImageData(mImg, 0, 0);
 
-        // Darken background outside selected subject cleanly while keeping full context visible
         const scrimCanvas = document.createElement('canvas');
         scrimCanvas.width = rect.width;
         scrimCanvas.height = rect.height;
         const sCtx = scrimCanvas.getContext('2d');
         if (sCtx) {
-          sCtx.fillStyle = 'rgba(7, 9, 13, 0.68)';
+          sCtx.fillStyle = 'rgba(7, 9, 13, 0.72)';
           sCtx.fillRect(0, 0, rect.width, rect.height);
           sCtx.globalCompositeOperation = 'destination-out';
           sCtx.drawImage(maskOff, 0, 0, rect.width, rect.height);
           ctx.drawImage(scrimCanvas, rect.left, rect.top, rect.width, rect.height);
         }
 
-        // Subtle die-cut perimeter preview using selected outlineColor when enabled
         const outlineHalo = document.createElement('canvas');
         outlineHalo.width = rect.width;
         outlineHalo.height = rect.height;
@@ -233,7 +266,7 @@ export function CutoutCanvasStage({
             hcCtx.globalCompositeOperation = 'destination-out';
             hcCtx.drawImage(maskOff, 0, 0, rect.width, rect.height);
             ctx.save();
-            ctx.globalAlpha = postProcessOptions.outlineWidthPx > 0 ? 0.92 : 0.72;
+            ctx.globalAlpha = postProcessOptions.outlineWidthPx > 0 ? 0.94 : 0.72;
             ctx.drawImage(haloComposite, rect.left, rect.top, rect.width, rect.height);
             ctx.restore();
           }
@@ -241,15 +274,15 @@ export function CutoutCanvasStage({
       }
     }
 
-    // Draw interactive prompt markers on top (+ Keep / - Exclude)
+    // Draw semantic interactive prompt pins (+ Keep / - Exclude)
     for (const pt of points) {
       const px = rect.left + pt.x * rect.width;
       const py = rect.top + pt.y * rect.height;
       const fill = pt.label === 1 ? '#22C55E' : '#EF4444';
 
       ctx.save();
-      ctx.shadowColor = 'rgba(0, 0, 0, 0.7)';
-      ctx.shadowBlur = 8;
+      ctx.shadowColor = 'rgba(0, 0, 0, 0.72)';
+      ctx.shadowBlur = 10;
       ctx.beginPath();
       ctx.arc(px, py, 10, 0, Math.PI * 2);
       ctx.fillStyle = fill;
@@ -258,7 +291,6 @@ export function CutoutCanvasStage({
       ctx.strokeStyle = '#FFFFFF';
       ctx.stroke();
 
-      // Draw crisp + or - glyph inside marker
       ctx.shadowColor = 'transparent';
       ctx.beginPath();
       ctx.moveTo(px - 4, py);
@@ -276,11 +308,14 @@ export function CutoutCanvasStage({
     activeMask,
     cloudPreviewImage,
     cloudStyledPreview,
+    comparingOriginal,
     engine,
+    hasStarted,
     image,
     points,
     postProcessOptions.outlineColor,
     postProcessOptions.outlineWidthPx,
+    showCloudCutout,
     stageSize,
   ]);
 
@@ -299,7 +334,6 @@ export function CutoutCanvasStage({
       localY < rect.top ||
       localY > rect.top + rect.height
     ) {
-      // Ignore clicks/taps in outer darkroom letterbox margin
       return null;
     }
 
@@ -310,14 +344,14 @@ export function CutoutCanvasStage({
   }, []);
 
   const handleStageClick = (e: MouseEvent<HTMLCanvasElement>) => {
-    if (!interactive || engine !== 'local-sam2') return;
+    if (!interactive || !hasStarted || engine !== 'local-sam2') return;
     const pt = toNormalizedPoint(e.clientX, e.clientY);
     if (!pt) return;
     onAddPoint(pt.x, pt.y, activePointLabel);
   };
 
   const handleContextMenu = (e: MouseEvent<HTMLCanvasElement>) => {
-    if (engine !== 'local-sam2') return;
+    if (!hasStarted || engine !== 'local-sam2') return;
     e.preventDefault();
     if (!interactive) return;
     const pt = toNormalizedPoint(e.clientX, e.clientY);
@@ -326,15 +360,16 @@ export function CutoutCanvasStage({
   };
 
   const isBusy =
-    status === 'encoding-image' ||
-    status === 'cloud-processing' ||
-    status === 'decoding-mask';
+    hasStarted &&
+    (status === 'encoding-image' ||
+      status === 'cloud-processing' ||
+      status === 'decoding-mask');
 
   return (
     <div
       ref={containerRef}
-      className={`relative w-full h-full min-h-[260px] sm:min-h-[340px] rounded-2xl border border-white/12 overflow-hidden select-none ${
-        engine === 'cloudflare-auto' ? 'cutout-checkerboard' : 'bg-[#0B0C10]'
+      className={`relative w-full h-full min-h-[220px] overflow-hidden select-none transition-colors duration-300 ${
+        showCloudCutout ? 'cutout-checkerboard' : 'bg-[#090A0E]'
       }`}
     >
       <canvas
@@ -344,32 +379,67 @@ export function CutoutCanvasStage({
         onContextMenu={handleContextMenu}
         style={{ touchAction: 'none' }}
         className={`block w-full h-full ${
-          interactive && engine === 'local-sam2' ? 'cursor-crosshair' : 'cursor-default'
+          interactive && hasStarted && engine === 'local-sam2'
+            ? 'cursor-crosshair'
+            : 'cursor-default'
         }`}
       />
 
-      {/* Ready prompt pill before first point */}
-      {engine === 'local-sam2' && status === 'ready' && points.length === 0 && (
-        <div className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center px-3">
-          <div className="px-3.5 py-2 rounded-full bg-[#13151B]/88 backdrop-blur-md border border-white/16 flex items-center gap-2 text-xs text-[#F4F5F7] shadow-lg">
-            <MousePointerClick className="w-3.5 h-3.5 shrink-0" strokeWidth={1.85} aria-hidden="true" />
-            <span>點擊想保留的物體部位（右鍵或切換 － 可排除多餘區域）</span>
+      {/* Hold-to-Compare indicator badge */}
+      {comparingOriginal && (
+        <div className="pointer-events-none absolute top-3.5 left-1/2 -translate-x-1/2 z-10 px-3 py-1 rounded-full bg-[#111319]/90 border border-white/20 text-[11px] font-medium text-[#F4F5F7] shadow-lg">
+          原圖對照中
+        </div>
+      )}
+
+      {/* Calm idle guidance pill (Desktop only; Mobile shows mode picker directly below) */}
+      {!hasStarted && status === 'idle' && (
+        <div className="pointer-events-none hidden md:flex absolute inset-x-0 bottom-4 justify-center px-4">
+          <div className="px-3.5 py-2 rounded-full bg-[#13151B]/88 backdrop-blur-md border border-white/14 flex items-center gap-2 text-xs text-[#C5C9D4] shadow-lg">
+            <span className="w-1.5 h-1.5 rounded-full bg-[#F4F5F7]" aria-hidden="true" />
+            <span>原圖預覽中 — 請先於右側選擇去背方式，未啟動前不會消耗額度</span>
           </div>
         </div>
       )}
 
-      {/* Quiet status pill while encoding / cloud segmenting / decoding */}
+      {/* Ready prompt pill before first point in SAM 2.1 interactive mode */}
+      {hasStarted && engine === 'local-sam2' && status === 'ready' && points.length === 0 && (
+        <div className="pointer-events-none absolute inset-x-0 top-3.5 md:top-auto md:bottom-[72px] flex justify-center px-3">
+          <div className="px-3.5 py-2 rounded-full bg-[#13151B]/90 backdrop-blur-md border border-white/16 flex items-center gap-2 text-xs text-[#F4F5F7] shadow-lg">
+            <MousePointerClick className="w-3.5 h-3.5 shrink-0" strokeWidth={1.85} aria-hidden="true" />
+            <span>點擊想保留的主體部位（右鍵或切換 － 可排除背景）</span>
+          </div>
+        </div>
+      )}
+
+      {/* Quiet scan sweep + processing capsule with abort button */}
       {isBusy && (
-        <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-[#0B0C10]/35 backdrop-blur-[2px]">
-          <div className="px-4 py-2 rounded-full bg-[#13151B]/92 border border-white/18 flex items-center gap-2 text-xs font-medium text-[#F4F5F7] shadow-xl">
-            <Loader2 className="w-4 h-4 animate-spin" strokeWidth={1.9} aria-hidden="true" />
+        <div className="absolute inset-0 z-10 flex items-center justify-center bg-[#090A0E]/42 backdrop-blur-[2px]">
+          {status === 'cloud-processing' && (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-x-0 top-0 h-28 bg-gradient-to-b from-transparent via-white/[0.08] to-transparent animate-cutout-scan"
+            />
+          )}
+          <div className="px-4 py-2.5 rounded-full bg-[#111319]/94 border border-white/18 flex items-center gap-3 text-xs font-medium text-[#F4F5F7] shadow-[0_18px_48px_-12px_rgba(0,0,0,0.85)]">
+            <Loader2 className="w-4 h-4 animate-spin shrink-0" strokeWidth={1.9} aria-hidden="true" />
             <span>
               {status === 'encoding-image'
                 ? '正在提取影像特徵…'
                 : status === 'decoding-mask'
-                  ? '計算遮罩中…'
-                  : 'Cloudflare AI 正在去背中…'}
+                  ? '更新遮罩中…'
+                  : 'Cloudflare AI 去背中…'}
             </span>
+            {onCancelProcessing && status !== 'decoding-mask' && (
+              <button
+                type="button"
+                onClick={onCancelProcessing}
+                className="ml-0.5 pl-2.5 pr-2 py-1 rounded-full bg-white/10 hover:bg-white/18 border border-white/16 text-[11px] text-[#E6E8EE] flex items-center gap-1 cursor-pointer transition-colors"
+              >
+                <X className="w-3 h-3" strokeWidth={2} aria-hidden="true" />
+                <span>取消</span>
+              </button>
+            )}
           </div>
         </div>
       )}

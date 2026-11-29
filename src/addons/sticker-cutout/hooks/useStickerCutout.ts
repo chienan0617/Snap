@@ -39,6 +39,7 @@ import type { WorkerRequestMessage, WorkerResponseMessage } from '../types/worke
 
 export interface StickerCutoutState {
   engine: CutoutEngine;
+  hasStarted: boolean;
   status: CutoutStatus;
   runtimeBackend: LocalRuntimeBackend | null;
   modelSource: ModelSource | null;
@@ -60,6 +61,9 @@ export interface StickerCutoutState {
 }
 
 export interface StickerCutoutActions {
+  startCloudflareCutout: (options?: { force?: boolean }) => Promise<void>;
+  startLocalSam2: () => Promise<void>;
+  resetToModePicker: () => void;
   setEngine: (engine: CutoutEngine) => void;
   setActivePointLabel: (label: PointLabel) => void;
   addPoint: (x: number, y: number, label: PointLabel) => void;
@@ -144,6 +148,7 @@ export function useStickerCutout(
   const [engine, setEngineState] = useState<CutoutEngine>(() =>
     loadSavedEnginePreference(hookOptions?.defaultEngine ?? STICKER_CUTOUT_CONFIG.defaultEngine),
   );
+  const [hasStarted, setHasStarted] = useState(false);
   const [status, setStatus] = useState<CutoutStatus>('idle');
   const [runtimeBackend, setRuntimeBackend] = useState<LocalRuntimeBackend | null>(null);
   const [modelSource, setModelSource] = useState<ModelSource | null>(null);
@@ -165,16 +170,23 @@ export function useStickerCutout(
   const [quota, setQuota] = useState<CloudflareQuotaInfo | null>(null);
   const [error, setError] = useState<CutoutError | null>(null);
   const [isExporting, setIsExporting] = useState(false);
-  const [retryNonce, setRetryNonce] = useState(0);
 
   const workerRef = useRef<Worker | null>(null);
   const modelReadyRef = useRef(false);
   const imageEncodedRef = useRef(false);
   const initPromiseRef = useRef<Promise<void> | null>(null);
   const sourceObjectUrlRef = useRef<string | null>(null);
+  const sourceImageElementRef = useRef<HTMLImageElement | null>(null);
   const cloudObjectUrlRef = useRef<string | null>(null);
+  const cloudPreviewImageRef = useRef<HTMLImageElement | null>(null);
+  const cloudPngBlobRef = useRef<Blob | null>(null);
   const cloudAbortRef = useRef<AbortController | null>(null);
   const latestDecodeRequestIdRef = useRef<string | null>(null);
+  const runTokenRef = useRef(0);
+  const unmountedRef = useRef(false);
+  const activeEngineRef = useRef<CutoutEngine>(engine);
+  const hasStartedRef = useRef<boolean>(false);
+
   const onQuotaUpdatedRef = useRef(hookOptions?.onQuotaUpdated);
   const workerFactoryRef = useRef(hookOptions?.workerFactory);
   useEffect(() => {
@@ -197,17 +209,19 @@ export function useStickerCutout(
       URL.revokeObjectURL(cloudObjectUrlRef.current);
       cloudObjectUrlRef.current = null;
     }
+    cloudPreviewImageRef.current = null;
+    cloudPngBlobRef.current = null;
     setCloudPreviewUrl(null);
     setCloudPreviewImage(null);
     setCloudPngBlob(null);
   }, []);
 
   const ensureWorkerReadyAndEncode = useCallback(
-    async (img: HTMLImageElement, isCancelled: () => boolean) => {
+    async (img: HTMLImageElement, isStale: () => boolean) => {
       if (typeof Worker === 'undefined' && !workerFactoryRef.current) {
         const unsupportedErr: CutoutError = {
           code: 'WORKER_CRASHED',
-          message: '目前環境不支援 Web Worker 本地推論，請改用 Cloudflare 自動去背。',
+          message: '目前環境不支援 Web Worker 本機推論，請改用 Cloudflare 一鍵去背。',
           recoverable: true,
           suggestEngine: 'cloudflare-auto',
           stage: 'useStickerCutout -> Worker',
@@ -227,7 +241,7 @@ export function useStickerCutout(
         worker.onerror = (ev) => {
           const workerErr: CutoutError = {
             code: 'WORKER_CRASHED',
-            message: '本地 SAM 2.1 背景推論執行緒意外中止，建議改用 Cloudflare 自動去背。',
+            message: '本機 SAM 2.1 推論執行緒意外中止，建議改用 Cloudflare 一鍵去背。',
             recoverable: true,
             suggestEngine: 'cloudflare-auto',
             stage: 'sam2.worker -> onerror',
@@ -235,8 +249,10 @@ export function useStickerCutout(
           };
           debugLogger.error('cutout.sam2', 'worker.onerror', workerErr.message, workerErr.reason);
           terminateWorker();
-          setError(workerErr);
-          setStatus('error');
+          if (!unmountedRef.current && hasStartedRef.current && activeEngineRef.current === 'local-sam2') {
+            setError(workerErr);
+            setStatus('error');
+          }
         };
 
         workerRef.current = worker;
@@ -245,10 +261,10 @@ export function useStickerCutout(
       const worker = workerRef.current;
 
       const sendEncode = async () => {
-        if (isCancelled() || !workerRef.current) return;
+        if (isStale() || !workerRef.current) return;
         setStatus('encoding-image');
         const cap = await detectDeviceCapability();
-        if (isCancelled() || !workerRef.current) return;
+        if (isStale() || !workerRef.current) return;
 
         const { imageData, width, height } = downscaleImageForEncoding(img, cap.maxEncodeDimension);
         const encodeReqId = createRequestId('enc');
@@ -264,9 +280,11 @@ export function useStickerCutout(
       };
 
       worker.onmessage = (event: MessageEvent<WorkerResponseMessage>) => {
-        if (isCancelled()) return;
+        if (unmountedRef.current) return;
         const msg = event.data;
         if (!msg) return;
+
+        const samActive = hasStartedRef.current && activeEngineRef.current === 'local-sam2';
 
         switch (msg.type) {
           case 'MODEL_PROGRESS':
@@ -282,19 +300,24 @@ export function useStickerCutout(
             setModelSource(msg.source);
             setLoadProgress(null);
             debugLogger.info('cutout.sam2', 'MODEL_READY', `SAM 2.1 就緒 (${msg.backend} / ${msg.source})`);
-            void sendEncode();
+            if (samActive && !isStale()) {
+              void sendEncode();
+            }
             break;
           case 'IMAGE_ENCODED':
             imageEncodedRef.current = true;
-            setStatus('ready');
-            setError(null);
             debugLogger.info(
               'cutout.sam2',
               'IMAGE_ENCODED',
               `圖片特徵編碼完成 (${msg.width}×${msg.height}, ${msg.encodeMs}ms)`,
             );
+            if (samActive && !isStale()) {
+              setStatus('ready');
+              setError(null);
+            }
             break;
           case 'MASK_RESULT':
+            if (!samActive) return;
             // Guard against stale async decode responses during rapid clicking
             if (
               latestDecodeRequestIdRef.current !== null &&
@@ -309,8 +332,10 @@ export function useStickerCutout(
             break;
           case 'ERROR':
             debugLogger.error('cutout.sam2', msg.error.stage ?? msg.error.code, msg.error.message, msg.error.reason);
-            setError(msg.error);
-            setStatus('error');
+            if (samActive && !isStale()) {
+              setError(msg.error);
+              setStatus('error');
+            }
             break;
           case 'RESET_DONE':
             break;
@@ -318,6 +343,11 @@ export function useStickerCutout(
       };
 
       if (modelReadyRef.current) {
+        if (imageEncodedRef.current) {
+          setStatus('ready');
+          setError(null);
+          return;
+        }
         await sendEncode();
         return;
       }
@@ -326,7 +356,10 @@ export function useStickerCutout(
         initPromiseRef.current = (async () => {
           setStatus('loading-model');
           const cap = await detectDeviceCapability();
-          if (isCancelled() || !workerRef.current) return;
+          if (isStale() || !workerRef.current) {
+            initPromiseRef.current = null;
+            return;
+          }
 
           const initReqId = createRequestId('init');
           const initMsg: WorkerRequestMessage = {
@@ -339,6 +372,8 @@ export function useStickerCutout(
           };
           workerRef.current.postMessage(initMsg);
         })();
+      } else {
+        setStatus('loading-model');
       }
       await initPromiseRef.current;
     },
@@ -346,7 +381,7 @@ export function useStickerCutout(
   );
 
   const runCloudflareOnElement = useCallback(
-    async (img: HTMLImageElement, isCancelled: () => boolean) => {
+    async (img: HTMLImageElement, isStale: () => boolean) => {
       cloudAbortRef.current?.abort();
       const controller = new AbortController();
       cloudAbortRef.current = controller;
@@ -360,7 +395,7 @@ export function useStickerCutout(
           img,
           STICKER_CUTOUT_CONFIG.cloudflareUploadMaxEdge,
         );
-        if (isCancelled()) return;
+        if (isStale()) return;
 
         const apiBaseUrl = getApiBaseUrl();
         const outcome = await removeBackgroundViaCloudflare(
@@ -368,7 +403,7 @@ export function useStickerCutout(
           compressedBlob,
           controller.signal,
         );
-        if (isCancelled()) return;
+        if (isStale()) return;
 
         if (outcome.quota) {
           setQuota(outcome.quota);
@@ -376,18 +411,20 @@ export function useStickerCutout(
         }
 
         const loaded = await loadBlobToImage(outcome.pngBlob);
-        if (isCancelled()) {
+        if (isStale()) {
           URL.revokeObjectURL(loaded.url);
           return;
         }
 
         cloudObjectUrlRef.current = loaded.url;
+        cloudPreviewImageRef.current = loaded.img;
+        cloudPngBlobRef.current = outcome.pngBlob;
         setCloudPngBlob(outcome.pngBlob);
         setCloudPreviewUrl(loaded.url);
         setCloudPreviewImage(loaded.img);
         setStatus('cloud-ready');
       } catch (err) {
-        if (isCancelled()) return;
+        if (isStale()) return;
         if (err instanceof DOMException && err.name === 'AbortError') return;
         if (err instanceof Error && err.name === 'AbortError') return;
 
@@ -409,7 +446,7 @@ export function useStickerCutout(
           const reason = err instanceof Error ? err.message : String(err);
           const fallbackErr: CutoutError = {
             code: 'CLOUDFLARE_API_ERROR',
-            message: 'Cloudflare 自動去背失敗，建議改用免費「本地互動 SAM 2.1」。',
+            message: 'Cloudflare 一鍵去背失敗，建議改用免費「本機 SAM 2.1 手動點選」。',
             recoverable: true,
             suggestEngine: 'local-sam2',
             stage: 'runCloudflareCutout',
@@ -428,7 +465,7 @@ export function useStickerCutout(
     [revokeCloudPreview],
   );
 
-  // Sync quota when modal opens
+  // Read-only quota check when modal opens so users see remaining daily quota before deciding
   useEffect(() => {
     if (!sourceImage) return;
     const controller = new AbortController();
@@ -444,17 +481,21 @@ export function useStickerCutout(
     return () => controller.abort();
   }, [sourceImage]);
 
-  // Orchestrate source decoding + selected engine startup whenever sourceImage, engine, or retry changes
+  // Decode sourceImage locally ONLY — NEVER auto-run Cloudflare AI or auto-download SAM 2.1 on open
   useEffect(() => {
     let cancelled = false;
+    runTokenRef.current += 1;
+    cloudAbortRef.current?.abort();
+    imageEncodedRef.current = false;
+    hasStartedRef.current = false;
+    latestDecodeRequestIdRef.current = null;
 
     if (!sourceImage) {
-      cloudAbortRef.current?.abort();
       if (sourceObjectUrlRef.current) {
         URL.revokeObjectURL(sourceObjectUrlRef.current);
         sourceObjectUrlRef.current = null;
       }
-      latestDecodeRequestIdRef.current = null;
+      sourceImageElementRef.current = null;
       queueMicrotask(() => {
         if (cancelled) return;
         revokeCloudPreview();
@@ -462,6 +503,7 @@ export function useStickerCutout(
         setPoints([]);
         setCandidates([]);
         setError(null);
+        setHasStarted(false);
         setStatus('idle');
       });
       return () => {
@@ -469,13 +511,16 @@ export function useStickerCutout(
       };
     }
 
-    const start = async () => {
+    const decodeOnly = async () => {
       await Promise.resolve();
       if (cancelled) return;
 
+      revokeCloudPreview();
       setError(null);
       setPoints([]);
       setCandidates([]);
+      setHasStarted(false);
+      setStatus('idle');
       setPostProcessOptions({ ...STICKER_CUTOUT_CONFIG.defaultPostProcess });
 
       try {
@@ -488,14 +533,8 @@ export function useStickerCutout(
           URL.revokeObjectURL(sourceObjectUrlRef.current);
         }
         sourceObjectUrlRef.current = objectUrlToRevoke;
+        sourceImageElementRef.current = img;
         setSourceImageElement(img);
-
-        if (engine === 'local-sam2') {
-          cloudAbortRef.current?.abort();
-          await ensureWorkerReadyAndEncode(img, () => cancelled);
-        } else {
-          await runCloudflareOnElement(img, () => cancelled);
-        }
       } catch (err) {
         if (cancelled) return;
         const reason = err instanceof Error ? err.message : String(err);
@@ -510,17 +549,20 @@ export function useStickerCutout(
       }
     };
 
-    void start();
+    void decodeOnly();
 
     return () => {
       cancelled = true;
       cloudAbortRef.current?.abort();
     };
-  }, [sourceImage, engine, retryNonce, ensureWorkerReadyAndEncode, runCloudflareOnElement, revokeCloudPreview]);
+  }, [sourceImage, revokeCloudPreview]);
 
   // Full cleanup on hook unmount
   useEffect(() => {
+    unmountedRef.current = false;
     return () => {
+      unmountedRef.current = true;
+      runTokenRef.current += 1;
       cloudAbortRef.current?.abort();
       terminateWorker();
       if (sourceObjectUrlRef.current) {
@@ -533,6 +575,61 @@ export function useStickerCutout(
       }
     };
   }, [terminateWorker]);
+
+  const startCloudflareCutout = useCallback(
+    async (options?: { force?: boolean }) => {
+      const img = sourceImageElementRef.current;
+      if (!img) return;
+
+      runTokenRef.current += 1;
+      const myToken = runTokenRef.current;
+      const isStale = () => unmountedRef.current || runTokenRef.current !== myToken;
+
+      saveEnginePreference('cloudflare-auto');
+      activeEngineRef.current = 'cloudflare-auto';
+      hasStartedRef.current = true;
+      setEngineState('cloudflare-auto');
+      setHasStarted(true);
+      setError(null);
+
+      // Reuse already-fetched Cloudflare result for this same photo without consuming extra quota
+      if (!options?.force && cloudPreviewImageRef.current && cloudPngBlobRef.current) {
+        setStatus('cloud-ready');
+        return;
+      }
+
+      await runCloudflareOnElement(img, isStale);
+    },
+    [runCloudflareOnElement],
+  );
+
+  const startLocalSam2 = useCallback(async () => {
+    const img = sourceImageElementRef.current;
+    if (!img) return;
+
+    cloudAbortRef.current?.abort();
+    runTokenRef.current += 1;
+    const myToken = runTokenRef.current;
+    const isStale = () => unmountedRef.current || runTokenRef.current !== myToken;
+
+    saveEnginePreference('local-sam2');
+    activeEngineRef.current = 'local-sam2';
+    hasStartedRef.current = true;
+    setEngineState('local-sam2');
+    setHasStarted(true);
+    setError(null);
+
+    await ensureWorkerReadyAndEncode(img, isStale);
+  }, [ensureWorkerReadyAndEncode]);
+
+  const resetToModePicker = useCallback(() => {
+    runTokenRef.current += 1;
+    cloudAbortRef.current?.abort();
+    hasStartedRef.current = false;
+    setHasStarted(false);
+    setError(null);
+    setStatus('idle');
+  }, []);
 
   const dispatchDecode = useCallback((nextPoints: PointPrompt[]) => {
     if (nextPoints.length === 0) {
@@ -554,15 +651,22 @@ export function useStickerCutout(
     workerRef.current.postMessage(msg);
   }, []);
 
-  const setEngine = useCallback((nextEngine: CutoutEngine) => {
-    saveEnginePreference(nextEngine);
-    setError(null);
-    setEngineState(nextEngine);
-  }, []);
+  const setEngine = useCallback(
+    (nextEngine: CutoutEngine) => {
+      if (nextEngine === 'cloudflare-auto') {
+        void startCloudflareCutout();
+      } else {
+        void startLocalSam2();
+      }
+    },
+    [startCloudflareCutout, startLocalSam2],
+  );
 
   const addPoint = useCallback(
     (x: number, y: number, label: PointLabel) => {
-      if (engine !== 'local-sam2' || !imageEncodedRef.current) return;
+      if (activeEngineRef.current !== 'local-sam2' || !hasStartedRef.current || !imageEncodedRef.current) {
+        return;
+      }
       const clamped: PointPrompt = {
         id: createRequestId('pt'),
         x: Math.max(0, Math.min(1, x)),
@@ -575,45 +679,44 @@ export function useStickerCutout(
         return next;
       });
     },
-    [engine, dispatchDecode],
+    [dispatchDecode],
   );
 
   const undoPoint = useCallback(() => {
-    if (engine !== 'local-sam2') return;
+    if (activeEngineRef.current !== 'local-sam2') return;
     setPoints((prev) => {
       if (prev.length === 0) return prev;
       const next = prev.slice(0, -1);
       dispatchDecode(next);
       return next;
     });
-  }, [engine, dispatchDecode]);
+  }, [dispatchDecode]);
 
   const clearPoints = useCallback(() => {
     latestDecodeRequestIdRef.current = createRequestId('clr');
     setPoints([]);
     setCandidates([]);
-    if (engine === 'local-sam2' && imageEncodedRef.current) {
+    if (activeEngineRef.current === 'local-sam2' && imageEncodedRef.current) {
       setStatus('ready');
     }
-  }, [engine]);
+  }, []);
 
   const updatePostProcessOptions = useCallback((patch: Partial<StickerPostProcessOptions>) => {
     setPostProcessOptions((prev) => ({ ...prev, ...patch }));
   }, []);
 
   const runCloudflareCutout = useCallback(async () => {
-    if (!sourceImageElement) return;
-    if (engine !== 'cloudflare-auto') {
-      saveEnginePreference('cloudflare-auto');
-      setEngineState('cloudflare-auto');
-      return;
-    }
-    await runCloudflareOnElement(sourceImageElement, () => false);
-  }, [engine, runCloudflareOnElement, sourceImageElement]);
+    await startCloudflareCutout({ force: true });
+  }, [startCloudflareCutout]);
 
   const retryCurrentEngine = useCallback(() => {
-    setRetryNonce((n) => n + 1);
-  }, []);
+    if (activeEngineRef.current === 'cloudflare-auto') {
+      void startCloudflareCutout({ force: true });
+    } else {
+      imageEncodedRef.current = false;
+      void startLocalSam2();
+    }
+  }, [startCloudflareCutout, startLocalSam2]);
 
   const activeMask =
     candidates.find((c) => c.index === selectedGranularity) ?? candidates[0] ?? null;
@@ -628,7 +731,7 @@ export function useStickerCutout(
         if (!cloudPreviewImage || !cloudPngBlob) {
           throw new MaskCompositorError({
             code: 'EMPTY_MASK',
-            message: 'Cloudflare 尚未產生去背結果，請先完成去背再匯出。',
+            message: 'Cloudflare 尚未產生去背結果，請先執行去背再匯出。',
             recoverable: true,
             stage: 'exportSticker -> cloudflare',
           });
@@ -654,7 +757,6 @@ export function useStickerCutout(
         });
       }
 
-      // Raw cutout blob (zero outline) preserved alongside styled blob for library reuse
       const rawCutout = await compositeSticker(sourceImageElement, activeMask, {
         ...postProcessOptions,
         outlineWidthPx: 0,
@@ -704,6 +806,7 @@ export function useStickerCutout(
   return {
     state: {
       engine,
+      hasStarted,
       status,
       runtimeBackend,
       modelSource,
@@ -724,6 +827,9 @@ export function useStickerCutout(
       isExporting,
     },
     actions: {
+      startCloudflareCutout,
+      startLocalSam2,
+      resetToModePicker,
       setEngine,
       setActivePointLabel,
       addPoint,
