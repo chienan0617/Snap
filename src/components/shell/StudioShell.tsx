@@ -36,7 +36,6 @@ export function StudioShell() {
   const cutoutModalSession = useEditorStore((s) => s.cutoutModalSession);
   const openCutoutModal = useEditorStore((s) => s.openCutoutModal);
   const closeCutoutModal = useEditorStore((s) => s.closeCutoutModal);
-  const setCutoutQuota = useEditorStore((s) => s.setCutoutQuota);
   const setMobileSheetOpen = useEditorStore((s) => s.setMobileSheetOpen);
   const startBlankCanvas = useEditorStore((s) => s.startBlankCanvas);
   const createNewEmptyStudio = useEditorStore((s) => s.createNewEmptyStudio);
@@ -385,14 +384,6 @@ export function StudioShell() {
             onClose={closeCutoutModal}
             onStickerCreated={handleStickerCreated}
             onSaveOnly={handleSaveCutoutOnly}
-            onQuotaUpdated={(q) =>
-              setCutoutQuota({
-                limit: q.limit,
-                used: q.used,
-                remaining: q.remaining,
-                resetAt: q.resetAt ?? '',
-              })
-            }
             onOpenDebugLogs={() => setDebugDrawerOpen(true)}
           />
         </Suspense>

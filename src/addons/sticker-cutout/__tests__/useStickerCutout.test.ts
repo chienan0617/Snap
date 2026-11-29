@@ -129,15 +129,11 @@ describe('useStickerCutout state machine', () => {
       expect(result.current.state.sourceImageElement).toBe(sourceImg);
     });
 
-    // Must remain calmly idle with zero workers spawned and zero POST /removeBg calls
+    // Must remain calmly idle with zero workers spawned and zero backend calls (/quota or /removeBg)
     expect(result.current.state.status).toBe('idle');
     expect(result.current.state.hasStarted).toBe(false);
     expect(spawnedWorkers.length).toBe(0);
-
-    const removeBgCalls = fetchSpy.mock.calls.filter(([input]) =>
-      String(input).includes('/removeBg'),
-    );
-    expect(removeBgCalls.length).toBe(0);
+    expect(fetchSpy).not.toHaveBeenCalled();
   });
 
   it('handles explicit SAM 2.1 start, point add/undo/clear, granularity switch, stale decode rejection, resetToModePicker, crash fallback, and unmount cleanup', async () => {

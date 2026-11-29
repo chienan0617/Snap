@@ -8,7 +8,6 @@ import {
 } from '../config/model-config';
 import {
   CloudflareAdapterError,
-  fetchCloudflareQuota,
   removeBackgroundViaCloudflare,
 } from '../services/cloudflare-adapter';
 import { detectDeviceCapability } from '../services/device-capability';
@@ -221,7 +220,7 @@ export function useStickerCutout(
       if (typeof Worker === 'undefined' && !workerFactoryRef.current) {
         const unsupportedErr: CutoutError = {
           code: 'WORKER_CRASHED',
-          message: '目前環境不支援 Web Worker 本機推論，請改用 Cloudflare 一鍵去背。',
+          message: '目前環境不支援本機調整，請改用「雲端快速」去背。',
           recoverable: true,
           suggestEngine: 'cloudflare-auto',
           stage: 'useStickerCutout -> Worker',
@@ -241,7 +240,7 @@ export function useStickerCutout(
         worker.onerror = (ev) => {
           const workerErr: CutoutError = {
             code: 'WORKER_CRASHED',
-            message: '本機 SAM 2.1 推論執行緒意外中止，建議改用 Cloudflare 一鍵去背。',
+            message: '本機調整工具意外中止，建議重試或改用「雲端快速」去背。',
             recoverable: true,
             suggestEngine: 'cloudflare-auto',
             stage: 'sam2.worker -> onerror',
@@ -291,7 +290,7 @@ export function useStickerCutout(
             setLoadProgress(msg.progress);
             break;
           case 'MODEL_SOURCE_FALLBACK':
-            setFallbackNotice('R2 鏡像逾時或不可用，已自動改由 Hugging Face CDN 下載權重。');
+            setFallbackNotice('主要下載路線暫時繁忙，已自動改用備援下載。');
             debugLogger.warn('cutout.sam2', 'modelSourceFallback', '自動切換模型下載來源', msg.reason);
             break;
           case 'MODEL_READY':
@@ -446,7 +445,7 @@ export function useStickerCutout(
           const reason = err instanceof Error ? err.message : String(err);
           const fallbackErr: CutoutError = {
             code: 'CLOUDFLARE_API_ERROR',
-            message: 'Cloudflare 一鍵去背失敗，建議改用免費「本機 SAM 2.1 手動點選」。',
+            message: '雲端快速去背失敗，建議重試或改用「本機調整」。',
             recoverable: true,
             suggestEngine: 'local-sam2',
             stage: 'runCloudflareCutout',
@@ -465,23 +464,8 @@ export function useStickerCutout(
     [revokeCloudPreview],
   );
 
-  // Read-only quota check when modal opens so users see remaining daily quota before deciding
-  useEffect(() => {
-    if (!sourceImage) return;
-    const controller = new AbortController();
-    const apiBaseUrl = getApiBaseUrl();
-    if (!apiBaseUrl) return () => controller.abort();
-
-    void fetchCloudflareQuota(apiBaseUrl, controller.signal).then((q) => {
-      if (q && !controller.signal.aborted) {
-        setQuota(q);
-        onQuotaUpdatedRef.current?.(q);
-      }
-    });
-    return () => controller.abort();
-  }, [sourceImage]);
-
-  // Decode sourceImage locally ONLY — NEVER auto-run Cloudflare AI or auto-download SAM 2.1 on open
+  // Decode sourceImage locally ONLY — NEVER auto-run cloud or local engine on open
+  // Rate limits are computed and enforced purely on the backend.
   useEffect(() => {
     let cancelled = false;
     runTokenRef.current += 1;
@@ -731,7 +715,7 @@ export function useStickerCutout(
         if (!cloudPreviewImage || !cloudPngBlob) {
           throw new MaskCompositorError({
             code: 'EMPTY_MASK',
-            message: 'Cloudflare 尚未產生去背結果，請先執行去背再匯出。',
+            message: '雲端快速尚未產生去背結果，請先執行去背再匯出。',
             recoverable: true,
             stage: 'exportSticker -> cloudflare',
           });

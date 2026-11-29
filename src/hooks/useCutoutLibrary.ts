@@ -1,7 +1,6 @@
 import { useCallback, useEffect } from 'react';
 import { blobToDataUrl } from '../engine/cutoutProcessor';
 import { debugLogger, extractErrorInfo } from '../services/debugLogger';
-import { fetchCutoutQuota } from '../services/photoStudioApi';
 import { cutoutLibraryStore } from '../storage/cutoutLibraryStore';
 import { useEditorStore } from '../store/useEditorStore';
 import type { CutoutLibraryItem, SavedCutoutRecord } from '../types/cutout';
@@ -28,11 +27,11 @@ async function hydrateRecords(records: SavedCutoutRecord[]): Promise<CutoutLibra
 }
 
 /**
- * Hydrates "我的去背貼圖" from IndexedDB on mount and fetches initial IP cutout quota.
+ * Hydrates "我的去背貼圖" from IndexedDB on mount.
+ * Rate limits are tracked solely on the backend.
  */
 export function useCutoutLibrary() {
   const setCutoutLibrary = useEditorStore((s) => s.setCutoutLibrary);
-  const setCutoutQuota = useEditorStore((s) => s.setCutoutQuota);
 
   const reloadLibrary = useCallback(async () => {
     try {
@@ -50,17 +49,9 @@ export function useCutoutLibrary() {
     }
   }, [setCutoutLibrary]);
 
-  const refreshQuota = useCallback(async () => {
-    const quota = await fetchCutoutQuota();
-    if (quota) {
-      setCutoutQuota(quota);
-    }
-  }, [setCutoutQuota]);
-
   useEffect(() => {
     void reloadLibrary();
-    void refreshQuota();
-  }, [reloadLibrary, refreshQuota]);
+  }, [reloadLibrary]);
 
   const saveCutoutToLibrary = useCallback(
     async (record: SavedCutoutRecord) => {
@@ -81,7 +72,6 @@ export function useCutoutLibrary() {
 
   return {
     reloadLibrary,
-    refreshQuota,
     saveCutoutToLibrary,
     removeCutoutFromLibrary,
   };

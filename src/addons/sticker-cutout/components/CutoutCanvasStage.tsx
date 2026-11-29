@@ -397,7 +397,7 @@ export function CutoutCanvasStage({
         <div className="pointer-events-none hidden md:flex absolute inset-x-0 bottom-4 justify-center px-4">
           <div className="px-3.5 py-2 rounded-full bg-[#13151B]/88 backdrop-blur-md border border-white/14 flex items-center gap-2 text-xs text-[#C5C9D4] shadow-lg">
             <span className="w-1.5 h-1.5 rounded-full bg-[#F4F5F7]" aria-hidden="true" />
-            <span>原圖預覽中 — 請先於右側選擇去背方式，未啟動前不會消耗額度</span>
+            <span>原圖預覽中 — 請於右側選擇「雲端快速」或「本機調整」</span>
           </div>
         </div>
       )}
@@ -425,10 +425,10 @@ export function CutoutCanvasStage({
             <Loader2 className="w-4 h-4 animate-spin shrink-0" strokeWidth={1.9} aria-hidden="true" />
             <span>
               {status === 'encoding-image'
-                ? '正在提取影像特徵…'
+                ? '正在準備圖片…'
                 : status === 'decoding-mask'
-                  ? '更新遮罩中…'
-                  : 'Cloudflare AI 去背中…'}
+                  ? '更新範圍中…'
+                  : '雲端快速去背中…'}
             </span>
             {onCancelProcessing && status !== 'decoding-mask' && (
               <button

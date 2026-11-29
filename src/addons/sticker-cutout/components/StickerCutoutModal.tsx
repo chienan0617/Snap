@@ -96,14 +96,12 @@ function StickerCutoutSession({
         : '加入畫布貼圖';
 
   const statusBadgeText = !state.hasStarted
-    ? '原圖預覽 · 尚未啟動'
+    ? '原圖預覽 · 尚未開始'
     : state.engine === 'cloudflare-auto'
       ? state.status === 'cloud-ready'
-        ? 'Cloudflare AI · 去背完成'
-        : 'Cloudflare AI 自動去背'
-      : state.runtimeBackend
-        ? `SAM 2.1 · ${state.runtimeBackend === 'webgpu' ? 'WebGPU' : 'WASM'}`
-        : 'SAM 2.1 本機互動';
+        ? '雲端快速 · 去背完成'
+        : '雲端快速'
+      : '本機調整';
 
   const handleDownloadPng = async () => {
     if (!canExport) return;
@@ -204,9 +202,7 @@ function StickerCutoutSession({
             >
               <ArrowRightLeft className="w-3.5 h-3.5" strokeWidth={2} aria-hidden="true" />
               <span>
-                {err.suggestEngine === 'local-sam2'
-                  ? '改用免費 SAM 2.1'
-                  : '改用 Cloudflare 自動'}
+                {err.suggestEngine === 'local-sam2' ? '改用本機調整' : '改用雲端快速'}
               </span>
             </button>
           )}
@@ -289,10 +285,6 @@ function StickerCutoutSession({
               >
                 <Eye className="w-4 h-4" strokeWidth={1.9} aria-hidden="true" />
               </button>
-            ) : !state.hasStarted && state.quota ? (
-              <span className="px-2 py-1 rounded-full bg-white/[0.08] border border-white/14 font-numeric text-[11px] text-[#C5C9D4]">
-                {state.quota.remaining}/{state.quota.limit}
-              </span>
             ) : null}
           </div>
         </header>
@@ -391,7 +383,7 @@ function StickerCutoutSession({
                 </span>
               </div>
               <p className="text-[11px] text-[#A6ABB8] mt-0.5">
-                自由選擇雲端自動或本機免費點選
+                自由選擇雲端快速或本機調整
               </p>
             </div>
 
@@ -423,9 +415,6 @@ function StickerCutoutSession({
                 engine={state.engine}
                 hasStarted={state.hasStarted}
                 hasCloudCachedResult={hasCloudResult}
-                runtimeBackend={state.runtimeBackend}
-                modelSource={state.modelSource}
-                quota={state.quota}
                 disabled={engineBusy}
                 layout="vertical"
                 onStartCloudflare={() => void actions.startCloudflareCutout()}
@@ -506,16 +495,13 @@ function StickerCutoutSession({
             <>
               <div className="flex items-baseline justify-between gap-2">
                 <h3 className="text-[14px] font-semibold text-[#F4F5F7]">選擇去背方式</h3>
-                <span className="text-[11px] text-[#A6ABB8]">點選後才開始 · 不自動扣額度</span>
+                <span className="text-[11px] text-[#A6ABB8]">點選後開始處理</span>
               </div>
 
               <EngineSwitcherBar
                 engine={state.engine}
                 hasStarted={state.hasStarted}
                 hasCloudCachedResult={hasCloudResult}
-                runtimeBackend={state.runtimeBackend}
-                modelSource={state.modelSource}
-                quota={state.quota}
                 disabled={engineBusy}
                 layout="grid"
                 onStartCloudflare={() => void actions.startCloudflareCutout()}
@@ -530,13 +516,13 @@ function StickerCutoutSession({
               <div className="min-w-0">
                 <div className="text-xs font-semibold text-[#F4F5F7]">
                   {state.status === 'cloud-processing'
-                    ? 'Cloudflare AI 正在處理中…'
-                    : '正在準備 SAM 2.1 影像特徵…'}
+                    ? '雲端快速正在處理中…'
+                    : '正在準備本機調整工具…'}
                 </div>
                 <p className="text-[11px] text-[#A6ABB8] mt-0.5">
                   {state.status === 'cloud-processing'
-                    ? '網路較慢時可隨時取消改用免費本機模式'
-                    : '特徵提取完成後即可點擊物體精修'}
+                    ? '網路較慢時可隨時取消改用本機調整'
+                    : '準備完成後即可點擊畫面保留或排除區域'}
                 </p>
               </div>
               <button
@@ -610,7 +596,7 @@ function StickerCutoutSession({
                   className="shrink-0 min-h-[44px] px-3.5 rounded-2xl bg-white/[0.08] border border-white/14 text-xs font-medium text-[#F4F5F7] flex items-center gap-1.5 cursor-pointer"
                 >
                   <ArrowRightLeft className="w-3.5 h-3.5" strokeWidth={1.85} aria-hidden="true" />
-                  <span>{state.engine === 'cloudflare-auto' ? '手動微調' : '一鍵去背'}</span>
+                  <span>{state.engine === 'cloudflare-auto' ? '本機調整' : '雲端快速'}</span>
                 </button>
               </div>
 

@@ -1,4 +1,4 @@
-import { Cloud, Cpu, Crop, Scissors, Sticker, X } from 'lucide-react';
+import { Cloud, Crop, Scissors, SlidersHorizontal, Sticker, X } from 'lucide-react';
 import { COPY } from '../../constants/copy.zh-TW';
 import { dataUrlToBlob } from '../../engine/cutoutProcessor';
 import { MAX_SAVED_CUTOUTS } from '../../storage/cutoutLibraryStore';
@@ -11,7 +11,7 @@ interface StickerPanelProps {
 
 /**
  * Pure Cutout Sticker Studio panel (desktop right inspector).
- * Harmonized with the dual-engine Editorial Obsidian Sticker Cutout Workbench.
+ * Uses plain-language labels ("雲端快速" & "本機調整") with zero frontend quota display.
  */
 export function StickerPanel({
   onRequestCutoutUpload,
@@ -19,23 +19,18 @@ export function StickerPanel({
 }: StickerPanelProps) {
   const photoSrc = useEditorStore((s) => s.doc.photoSrc);
   const cutoutLibrary = useEditorStore((s) => s.cutoutLibrary);
-  const cutoutQuota = useEditorStore((s) => s.cutoutQuota);
   const addCutoutLayer = useEditorStore((s) => s.addCutoutLayer);
   const openCutoutModal = useEditorStore((s) => s.openCutoutModal);
   const showToast = useEditorStore((s) => s.showToast);
 
   return (
     <div className="space-y-4">
-      {/* Primary Creation Controls + Dual-Engine Summary */}
+      {/* Primary Creation Controls + Plain-Language Mode Overview */}
       <div className="space-y-2.5">
         <button
           type="button"
           onClick={onRequestCutoutUpload}
-          title={
-            cutoutQuota
-              ? `${COPY.cutout.buttonLabel}（${COPY.cutout.quotaLabel} ${cutoutQuota.remaining}/${cutoutQuota.limit}）`
-              : COPY.cutout.buttonLabel
-          }
+          title={COPY.cutout.buttonLabel}
           className="w-full min-h-[46px] px-4 rounded-2xl btn-primary-ivory text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer"
         >
           <Scissors className="w-4 h-4 shrink-0" strokeWidth={2} aria-hidden="true" />
@@ -57,24 +52,22 @@ export function StickerPanel({
           </button>
         )}
 
-        {/* Quiet dual-engine capability strip (no auto-charge guarantee) */}
+        {/* Quiet plain-language mode summary */}
         <div className="grid grid-cols-2 gap-1.5 pt-0.5">
           <div className="px-2.5 py-2 rounded-xl bg-white/[0.04] border border-white/[0.08] flex items-center justify-between gap-1.5">
-            <span className="inline-flex items-center gap-1 text-[11px] text-[#C5C9D4] truncate">
-              <Cloud className="w-3 h-3 shrink-0" strokeWidth={1.85} aria-hidden="true" />
-              <span>雲端自動</span>
+            <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[#F4F5F7] truncate">
+              <Cloud className="w-3 h-3 shrink-0 text-[#C5C9D4]" strokeWidth={1.85} aria-hidden="true" />
+              <span>雲端快速</span>
             </span>
-            <span className="font-numeric text-[11px] font-semibold text-[#F4F5F7] shrink-0">
-              {cutoutQuota ? `${cutoutQuota.remaining}/${cutoutQuota.limit}` : '15/日'}
-            </span>
+            <span className="text-[11px] text-[#A6ABB8] shrink-0">自動</span>
           </div>
 
           <div className="px-2.5 py-2 rounded-xl bg-white/[0.04] border border-white/[0.08] flex items-center justify-between gap-1.5">
-            <span className="inline-flex items-center gap-1 text-[11px] text-[#C5C9D4] truncate">
-              <Cpu className="w-3 h-3 shrink-0" strokeWidth={1.85} aria-hidden="true" />
-              <span>本機點選</span>
+            <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[#F4F5F7] truncate">
+              <SlidersHorizontal className="w-3 h-3 shrink-0 text-[#C5C9D4]" strokeWidth={1.85} aria-hidden="true" />
+              <span>本機調整</span>
             </span>
-            <span className="text-[11px] font-medium text-[#F4F5F7] shrink-0">免費</span>
+            <span className="text-[11px] text-[#A6ABB8] shrink-0">微調</span>
           </div>
         </div>
       </div>
@@ -97,7 +90,7 @@ export function StickerPanel({
             </div>
             <p className="text-xs font-semibold text-[#F4F5F7]">{COPY.cutout.emptyTitle}</p>
             <p className="text-[11px] leading-relaxed text-[#A6ABB8] max-w-[24ch]">
-              選擇照片後可自由決定雲端自動或本機 SAM 2.1 手動去背，完成後自動收藏於此。
+              選擇照片後可自由使用雲端快速或本機調整去背，完成後自動收藏於此。
             </p>
           </div>
         ) : (

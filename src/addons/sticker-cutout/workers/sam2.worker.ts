@@ -283,7 +283,7 @@ async function handleInitModel(
       requestId: msg.requestId,
       error: buildError(
         'MODEL_LOAD_FAILED',
-        '本地 SAM 2.1 模型載入失敗，建議重試或切換 Cloudflare 自動去背。',
+        '「本機調整」工具載入失敗，建議重試或切換「雲端快速」。',
         reason,
         'sam2.worker -> INIT_MODEL',
       ),
@@ -345,7 +345,7 @@ async function handleEncodeImage(
       requestId: msg.requestId,
       error: buildError(
         'ENCODE_FAILED',
-        '圖片特徵編碼失敗（可能是記憶體不足），建議改用 Cloudflare 自動去背。',
+        '圖片準備失敗（可能是裝置記憶體不足），建議改用「雲端快速」。',
         reason,
         'sam2.worker -> ENCODE_IMAGE',
       ),
@@ -516,7 +516,7 @@ async function handleDecodeMask(
       requestId: msg.requestId,
       error: buildError(
         'DECODE_FAILED',
-        '遮罩運算失敗，請重試點擊或改用 Cloudflare 自動去背。',
+        '範圍計算失敗，請重試點擊或改用「雲端快速」。',
         reason,
         'sam2.worker -> DECODE_MASK',
       ),

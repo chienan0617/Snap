@@ -100,7 +100,7 @@ export async function removeBackgroundViaCloudflare(
   if (!base) {
     throw new CloudflareAdapterError({
       code: 'CLOUDFLARE_API_ERROR',
-      message: '尚未設定 Cloudflare 去背後端位址，建議改用免費本地 SAM 2.1 模式。',
+      message: '雲端快速服務尚未設定完成，建議改用「本機調整」。',
       recoverable: true,
       suggestEngine: 'local-sam2',
       stage: 'cloudflare-adapter -> config',
@@ -180,7 +180,7 @@ export async function removeBackgroundViaCloudflare(
       if (res.status === 429 || serverCode === 'RATE_LIMITED') {
         throw new CloudflareAdapterError({
           code: 'CLOUDFLARE_QUOTA_EXCEEDED',
-          message: '今日 Cloudflare 免費去背次數已用完，可立即切換「本地互動 SAM 2.1」（免費無上限）。',
+          message: '今日「雲端快速」使用次數已達上限，請改用「本機調整」繼續去背。',
           recoverable: true,
           suggestEngine: 'local-sam2',
           stage: serverStage ? `Worker / ${serverStage}` : 'POST /photoStudio/removeBg',
@@ -194,12 +194,12 @@ export async function removeBackgroundViaCloudflare(
 
       const message =
         res.status === 503 || serverCode === 'QUOTA_EXCEEDED'
-          ? 'Cloudflare 本月去背總額度已達上限，建議立即改用免費「本地互動 SAM 2.1」。'
+          ? '「雲端快速」目前使用量已滿，請改用「本機調整」繼續去背。'
           : res.status === 413 || serverCode === 'PAYLOAD_TOO_LARGE'
-            ? '上傳圖片超過 10 MB 限制，建議縮小圖片或改用本地模式。'
+            ? '上傳圖片超過 10 MB 限制，建議縮小圖片或改用「本機調整」。'
             : res.status === 400 || serverCode === 'INVALID_IMAGE'
               ? '圖片格式不支援，請改選 JPG、PNG 或 WebP。'
-              : 'Cloudflare 自動去背暫時無法使用，建議改用免費「本地互動 SAM 2.1」（本次未扣次數）。';
+              : '「雲端快速」暫時無法使用，建議重試或改用「本機調整」。';
 
       throw new CloudflareAdapterError({
         code: 'CLOUDFLARE_API_ERROR',
@@ -226,7 +226,7 @@ export async function removeBackgroundViaCloudflare(
     if (!contentType.startsWith('image/')) {
       throw new CloudflareAdapterError({
         code: 'CLOUDFLARE_API_ERROR',
-        message: '伺服器回傳格式異常（非圖片內容），建議改用免費「本地互動 SAM 2.1」。',
+        message: '伺服器回傳格式異常，建議重試或改用「本機調整」。',
         recoverable: true,
         suggestEngine: 'local-sam2',
         stage: 'POST /photoStudio/removeBg',
@@ -261,8 +261,8 @@ export async function removeBackgroundViaCloudflare(
     throw new CloudflareAdapterError({
       code: 'CLOUDFLARE_API_ERROR',
       message: timedOut
-        ? '上傳或去背等待逾時，可重試或改用「本地互動 SAM 2.1」（免上傳、無次數限制）。'
-        : 'Cloudflare 去背網路連線失敗，可重試或改用免費「本地互動 SAM 2.1」。',
+        ? '「雲端快速」等待逾時，可重試或改用「本機調整」（免上傳即可處理）。'
+        : '「雲端快速」網路連線失敗，可重試或改用「本機調整」。',
       recoverable: true,
       suggestEngine: 'local-sam2',
       stage: timedOut ? 'POST /photoStudio/removeBg (Timeout)' : 'POST /photoStudio/removeBg (Network)',

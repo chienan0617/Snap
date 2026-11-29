@@ -20,7 +20,6 @@ export function ModelLoadingOverlay({
 }: ModelLoadingOverlayProps) {
   const hasKnownTotal = Boolean(progress && progress.totalBytes > 0);
   const percent = progress && hasKnownTotal ? Math.min(100, Math.max(0, progress.percent)) : 0;
-  const sourceLabel = progress?.source === 'r2' ? 'Cloudflare R2' : 'Hugging Face CDN';
 
   return (
     <div className="absolute inset-0 z-20 flex items-center justify-center p-4 bg-[#090A0E]/82 backdrop-blur-md animate-overlay-in">
@@ -36,14 +35,14 @@ export function ModelLoadingOverlay({
           <div className="min-w-0 flex-1 space-y-1">
             <div className="flex items-center justify-between gap-2">
               <h3 className="text-[13px] font-semibold text-[#F4F5F7] truncate">
-                載入 SAM 2.1 本機模型
+                首次準備本機調整工具
               </h3>
-              <span className="px-2 py-0.5 rounded-full bg-white/[0.08] border border-white/12 text-[11px] font-numeric text-[#C5C9D4] shrink-0">
-                {sourceLabel}
+              <span className="px-2 py-0.5 rounded-full bg-white/[0.08] border border-white/12 text-[11px] text-[#C5C9D4] shrink-0">
+                首次載入
               </span>
             </div>
             <p className="text-xs leading-relaxed text-[#A6ABB8]">
-              首次下載後會自動快取於瀏覽器，往後離線皆可免費無限次精修局部去背。
+              下載完成後會保存在瀏覽器中，之後離線也能隨時快速調整去背範圍。
             </p>
           </div>
         </div>
@@ -57,7 +56,7 @@ export function ModelLoadingOverlay({
         <div className="space-y-1.5">
           <div className="flex items-center justify-between text-xs font-numeric text-[#C5C9D4]">
             <span className="truncate max-w-[190px]">
-              {progress?.file ? progress.file.split('/').pop() : '準備下載權重…'}
+              {hasKnownTotal ? '下載工具檔案中…' : '準備載入中…'}
             </span>
             {hasKnownTotal && progress ? (
               <span>
@@ -87,7 +86,7 @@ export function ModelLoadingOverlay({
             className="w-full min-h-[44px] px-4 rounded-full glass-capsule text-xs font-medium text-[#F4F5F7] flex items-center justify-center gap-2 cursor-pointer"
           >
             <Cloud className="w-4 h-4 shrink-0" strokeWidth={1.85} aria-hidden="true" />
-            <span>改用 Cloudflare 一鍵自動去背</span>
+            <span>改用雲端快速去背</span>
           </button>
 
           {onCancel && (

@@ -128,7 +128,6 @@ export function MobileToolHud({
   const eyedropperTarget = useEditorStore((s) => s.eyedropperTarget);
   const comparingOriginal = useEditorStore((s) => s.comparingOriginal);
   const cutoutLibrary = useEditorStore((s) => s.cutoutLibrary);
-  const cutoutQuota = useEditorStore((s) => s.cutoutQuota);
 
   const setActiveTool = useEditorStore((s) => s.setActiveTool);
   const setMobileSheetOpen = useEditorStore((s) => s.setMobileSheetOpen);
@@ -683,14 +682,12 @@ export function MobileToolHud({
                 <h2 className="text-[15px] font-semibold text-[#F4F5F7] truncate">
                   {COPY.tools.sticker}
                 </h2>
-                <span className="px-2 py-0.5 rounded-full bg-white/[0.1] border border-white/16 font-numeric text-[11px] text-[#E6E8EE] shrink-0">
-                  {cutoutQuota
-                    ? `雲端 ${cutoutQuota.remaining}/${cutoutQuota.limit} · 本機免費`
-                    : '雲端自動 · 本機免費'}
+                <span className="px-2 py-0.5 rounded-full bg-white/[0.1] border border-white/16 text-[11px] text-[#E6E8EE] shrink-0">
+                  雲端快速 · 本機調整
                 </span>
               </div>
               <p className="text-[11px] text-[#C5C9D4] mt-0.5">
-                選好照片後可自由決定自動去背或手動點選
+                選好照片後可自由選擇雲端快速或本機調整
               </p>
             </div>
 
@@ -749,7 +746,7 @@ export function MobileToolHud({
                 </div>
                 <p className="text-xs font-semibold text-[#F4F5F7]">{COPY.cutout.emptyTitle}</p>
                 <p className="text-[11px] leading-relaxed text-[#C5C9D4] max-w-[30ch]">
-                  支援一鍵去背與免費本機 SAM 2.1 手動點選，完成後自動收藏於此隨時取用。
+                  支援雲端快速去背與本機調整點選微調，完成後自動收藏於此隨時取用。
                 </p>
               </div>
             ) : (
