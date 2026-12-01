@@ -2,6 +2,7 @@ import { useState, type DragEvent } from 'react';
 import { FolderClock, ImagePlus, Sparkles } from 'lucide-react';
 import caLogoUrl from '../../assets/ca-logo.svg';
 import { COPY } from '../../constants/copy.zh-TW';
+import { useLongPress } from '../../hooks/useLongPress';
 import { useEditorStore } from '../../store/useEditorStore';
 
 interface EmptyUploadStageProps {
@@ -18,6 +19,8 @@ export function EmptyUploadStage({
   const [dragOver, setDragOver] = useState(false);
   const draftsCount = useEditorStore((s) => s.draftsList.length);
   const setDraftsModalOpen = useEditorStore((s) => s.setDraftsModalOpen);
+  const setDebugDrawerOpen = useEditorStore((s) => s.setDebugDrawerOpen);
+  const logoLongPress = useLongPress(() => setDebugDrawerOpen(true));
 
   const handleDragOver = (e: DragEvent<HTMLDivElement>) => {
     e.preventDefault();
@@ -48,8 +51,16 @@ export function EmptyUploadStage({
           dragOver ? 'border-white/50 scale-[1.01] bg-white/[0.08]' : ''
         }`}
       >
-        <div className="w-16 h-16 rounded-2xl overflow-hidden border border-white/20 shadow-[0_12px_32px_rgba(0,0,0,0.65)] mb-6 shrink-0">
-          <img src={caLogoUrl} alt="CA Studio" className="w-full h-full object-cover" />
+        <div
+          {...logoLongPress}
+          className="w-16 h-16 rounded-2xl overflow-hidden border border-white/20 shadow-[0_12px_32px_rgba(0,0,0,0.65)] mb-6 shrink-0 select-none touch-none"
+        >
+          <img
+            src={caLogoUrl}
+            alt="CA Studio"
+            draggable={false}
+            className="w-full h-full object-cover pointer-events-none"
+          />
         </div>
 
         <h1 className="text-xl sm:text-[22px] font-semibold tracking-tight text-[#F4F5F7] text-balance">

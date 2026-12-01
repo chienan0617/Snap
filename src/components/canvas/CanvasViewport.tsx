@@ -5,6 +5,7 @@ import { CanvasEngine } from '../../engine/CanvasEngine';
 import { getCachedImage, loadImageElement } from '../../engine/imageLoader';
 import { ensureFontsLoaded } from '../../registries/fonts';
 import { useEditorStore } from '../../store/useEditorStore';
+import type { LayerRef } from '../../types/editor';
 import { DrawingOverlay } from './DrawingOverlay';
 
 interface CanvasViewportProps {
@@ -145,20 +146,33 @@ export function CanvasViewport({
 
     let pinching = false;
     let awaitingReleaseAll = false;
+    let prePinchLayer: LayerRef | null = null;
+    let prePinchAt = 0;
 
     const onTouchStart = (e: TouchEvent) => {
+      if (e.touches.length === 1) {
+        // Snapshot focused layer before Fabric's pointerdown can clear selection if finger 1 lands off-object
+        prePinchLayer = selectedLayerRef.current;
+        prePinchAt = Date.now();
+        return;
+      }
       if (e.touches.length >= 2 && engineRef.current) {
         e.preventDefault();
         e.stopPropagation();
         if (!pinching) {
           const t1 = e.touches[0];
           const t2 = e.touches[1];
+          let effectiveSelection = selectedLayerRef.current;
+          if (!effectiveSelection && prePinchLayer && Date.now() - prePinchAt < 450) {
+            effectiveSelection = prePinchLayer;
+            useEditorStore.getState().setSelectedLayer(effectiveSelection);
+          }
           const started = engineRef.current.beginPinchGesture(
             t1.clientX,
             t1.clientY,
             t2.clientX,
             t2.clientY,
-            selectedLayerRef.current,
+            effectiveSelection,
           );
           if (started) {
             pinching = true;
@@ -195,6 +209,8 @@ export function CanvasViewport({
       }
       if (e.touches.length === 0) {
         awaitingReleaseAll = false;
+        prePinchLayer = null;
+        prePinchAt = 0;
       }
     };
 
@@ -421,7 +437,7 @@ export function CanvasViewport({
       onMouseLeave={() => {
         panDragRef.current.active = false;
       }}
-      className="relative w-full h-full flex items-center justify-center overflow-hidden select-none transition-[padding] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]"
+      className="relative w-full h-full flex items-center justify-center overflow-hidden select-none touch-none transition-[padding] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]"
     >
       {/* Compare original active badge */}
       {comparingOriginal && (

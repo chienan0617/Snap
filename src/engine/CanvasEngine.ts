@@ -191,6 +191,7 @@ export class CanvasEngine {
     availHeight: number,
     comparingOriginal = false,
   ): void {
+    if (this.pinchSession) return;
     this.isSyncing = true;
     try {
       const { width, height } = resolveLogicalCanvasSize(
@@ -543,6 +544,15 @@ export class CanvasEngine {
     this.canvas._currentTransform = null;
     this.canvas.skipTargetFind = true;
     this.callbacks.onMobileLayerDragState(false, false);
+    if (targetKind !== 'photo' && this.canvas.getActiveObject() !== targetObj) {
+      const prevSyncing = this.isSyncing;
+      this.isSyncing = true;
+      try {
+        this.canvas.setActiveObject(targetObj);
+      } finally {
+        this.isSyncing = prevSyncing;
+      }
+    }
 
     this.pinchSession = {
       targetKind,

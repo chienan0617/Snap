@@ -13,7 +13,6 @@ import {
   Save,
   SlidersHorizontal,
   Sticker,
-  Terminal,
   Type,
   Undo2,
   type LucideIcon,
@@ -21,6 +20,7 @@ import {
 import { useStore } from 'zustand';
 import caLogoUrl from '../../assets/ca-logo.svg';
 import { COPY } from '../../constants/copy.zh-TW';
+import { useLongPress } from '../../hooks/useLongPress';
 import { TOOL_REGISTRY, type ToolDefinition } from '../../registries/tools';
 import { useEditorStore } from '../../store/useEditorStore';
 import { useDebugErrorCount } from '../debug/DebugLogDrawer';
@@ -71,6 +71,7 @@ export function MobileChrome({
   const addTextLayer = useEditorStore((s) => s.addTextLayer);
   const showToast = useEditorStore((s) => s.showToast);
   const debugErrorCount = useDebugErrorCount();
+  const logoLongPress = useLongPress(() => setDebugDrawerOpen(true));
 
   const pastCount = useStore(useEditorStore.temporal, (s) => s.pastStates.length);
   const futureCount = useStore(useEditorStore.temporal, (s) => s.futureStates.length);
@@ -81,101 +82,105 @@ export function MobileChrome({
 
   return (
     <>
-      {/* Floating frosted top bar */}
-      <header className="fixed top-0 left-0 right-0 z-30 safe-top px-3 pb-2 flex items-center justify-between gap-2 pointer-events-none">
-        <div className="flex items-center gap-2 pointer-events-auto">
-          {hasCanvas ? (
-            <button
-              type="button"
-              onClick={() => void onGoHome()}
-              aria-label={COPY.brand.goHome}
-              title={COPY.brand.goHome}
-              className="w-11 h-11 rounded-full glass-bar flex items-center justify-center text-[#F4F5F7] active:scale-95 transition-transform cursor-pointer shrink-0"
+      {/* Unified frosted horizontal top bar */}
+      <header className="fixed top-0 left-0 right-0 z-30 safe-top px-2.5 pb-2 pointer-events-none">
+        <div className="pointer-events-auto w-full rounded-2xl glass-bar px-2 py-1.5 flex items-center justify-between gap-1">
+          <div className="flex items-center gap-1 min-w-0">
+            <div
+              {...logoLongPress}
+              title={`長按開啟${COPY.debug.buttonLabel}`}
+              className="relative w-9 h-9 rounded-xl overflow-hidden border border-white/22 shadow-[0_4px_12px_rgba(0,0,0,0.45)] shrink-0 select-none touch-none cursor-pointer"
             >
-              <Home className="w-[18px] h-[18px]" strokeWidth={1.8} aria-hidden="true" />
-            </button>
-          ) : (
-            <div className="w-11 h-11 rounded-xl overflow-hidden border border-white/22 shadow-[0_8px_20px_rgba(0,0,0,0.55)] shrink-0">
-              <img src={caLogoUrl} alt="CA Studio" className="w-full h-full object-cover" />
-            </div>
-          )}
-
-          {hasCanvas && (
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                disabled={pastCount === 0}
-                aria-label={COPY.topBar.undo}
-                onClick={() => {
-                  useEditorStore.temporal.getState().undo();
-                  showToast(COPY.toasts.undone);
-                }}
-                className="w-11 h-11 rounded-full glass-bar flex items-center justify-center text-[#F4F5F7] disabled:opacity-35 active:scale-95 transition-transform cursor-pointer"
-              >
-                <Undo2 className="w-[18px] h-[18px]" strokeWidth={1.75} aria-hidden="true" />
-              </button>
-              <button
-                type="button"
-                disabled={futureCount === 0}
-                aria-label={COPY.topBar.redo}
-                onClick={() => {
-                  useEditorStore.temporal.getState().redo();
-                  showToast(COPY.toasts.redone);
-                }}
-                className="w-11 h-11 rounded-full glass-bar flex items-center justify-center text-[#F4F5F7] disabled:opacity-35 active:scale-95 transition-transform cursor-pointer"
-              >
-                <Redo2 className="w-[18px] h-[18px]" strokeWidth={1.75} aria-hidden="true" />
-              </button>
-            </div>
-          )}
-        </div>
-
-        <div className="flex items-center gap-1.5 pointer-events-auto">
-          {hasCanvas && (
-            <button
-              type="button"
-              aria-label={COPY.topBar.save}
-              onClick={() => void onSaveNow()}
-              className="w-11 h-11 rounded-full glass-bar flex items-center justify-center text-[#F4F5F7] active:scale-95 transition-transform cursor-pointer"
-            >
-              <Save className="w-[18px] h-[18px]" strokeWidth={1.75} aria-hidden="true" />
-            </button>
-          )}
-
-          <button
-            type="button"
-            aria-label={COPY.debug.buttonLabel}
-            onClick={() => setDebugDrawerOpen(true)}
-            className="relative w-11 h-11 rounded-full glass-bar flex items-center justify-center text-[#F4F5F7] active:scale-95 transition-transform cursor-pointer"
-          >
-            <Terminal className="w-[18px] h-[18px]" strokeWidth={1.75} aria-hidden="true" />
-            {debugErrorCount > 0 && (
-              <span
-                aria-hidden="true"
-                className="absolute top-2 right-2 w-2 h-2 rounded-full bg-red-500 ring-2 ring-[#0B0C10]"
+              <img
+                src={caLogoUrl}
+                alt="CA Studio"
+                draggable={false}
+                className="w-full h-full object-cover pointer-events-none"
               />
+              {debugErrorCount > 0 && (
+                <span
+                  aria-hidden="true"
+                  className="absolute top-1 right-1 w-2 h-2 rounded-full bg-red-500 ring-2 ring-[#0B0C10]"
+                />
+              )}
+            </div>
+
+            {hasCanvas ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => void onGoHome()}
+                  aria-label={COPY.brand.goHome}
+                  title={COPY.brand.goHome}
+                  className="w-9 h-9 rounded-xl flex items-center justify-center text-[#F4F5F7] hover:bg-white/10 active:bg-white/15 active:scale-95 transition-all cursor-pointer shrink-0"
+                >
+                  <Home className="w-[18px] h-[18px]" strokeWidth={1.8} aria-hidden="true" />
+                </button>
+                <span className="w-px h-4 bg-white/15 mx-0.5 shrink-0" aria-hidden="true" />
+                <button
+                  type="button"
+                  disabled={pastCount === 0}
+                  aria-label={COPY.topBar.undo}
+                  onClick={() => {
+                    useEditorStore.temporal.getState().undo();
+                    showToast(COPY.toasts.undone);
+                  }}
+                  className="w-9 h-9 rounded-xl flex items-center justify-center text-[#F4F5F7] hover:bg-white/10 active:bg-white/15 disabled:opacity-30 active:scale-95 transition-all cursor-pointer shrink-0"
+                >
+                  <Undo2 className="w-[18px] h-[18px]" strokeWidth={1.75} aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  disabled={futureCount === 0}
+                  aria-label={COPY.topBar.redo}
+                  onClick={() => {
+                    useEditorStore.temporal.getState().redo();
+                    showToast(COPY.toasts.redone);
+                  }}
+                  className="w-9 h-9 rounded-xl flex items-center justify-center text-[#F4F5F7] hover:bg-white/10 active:bg-white/15 disabled:opacity-30 active:scale-95 transition-all cursor-pointer shrink-0"
+                >
+                  <Redo2 className="w-[18px] h-[18px]" strokeWidth={1.75} aria-hidden="true" />
+                </button>
+              </>
+            ) : (
+              <span className="ml-1.5 text-sm font-semibold tracking-tight text-[#F4F5F7] truncate">
+                {COPY.brand.name}
+              </span>
             )}
-          </button>
+          </div>
 
-          <button
-            type="button"
-            aria-label={COPY.topBar.drafts}
-            onClick={() => setDraftsModalOpen(true)}
-            className="w-11 h-11 rounded-full glass-bar flex items-center justify-center text-[#F4F5F7] active:scale-95 transition-transform cursor-pointer"
-          >
-            <FolderClock className="w-[18px] h-[18px]" strokeWidth={1.75} aria-hidden="true" />
-          </button>
+          <div className="flex items-center gap-1 shrink-0">
+            {hasCanvas && (
+              <button
+                type="button"
+                aria-label={COPY.topBar.save}
+                onClick={() => void onSaveNow()}
+                className="w-9 h-9 rounded-xl flex items-center justify-center text-[#F4F5F7] hover:bg-white/10 active:bg-white/15 active:scale-95 transition-all cursor-pointer"
+              >
+                <Save className="w-[18px] h-[18px]" strokeWidth={1.75} aria-hidden="true" />
+              </button>
+            )}
 
-          {hasCanvas && (
             <button
               type="button"
-              onClick={() => setExportModalOpen(true)}
-              className="min-h-[44px] px-3.5 rounded-full btn-primary-ivory text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+              aria-label={COPY.topBar.drafts}
+              onClick={() => setDraftsModalOpen(true)}
+              className="w-9 h-9 rounded-xl flex items-center justify-center text-[#F4F5F7] hover:bg-white/10 active:bg-white/15 active:scale-95 transition-all cursor-pointer"
             >
-              <Download className="w-4 h-4" strokeWidth={2} aria-hidden="true" />
-              <span>{COPY.topBar.export}</span>
+              <FolderClock className="w-[18px] h-[18px]" strokeWidth={1.75} aria-hidden="true" />
             </button>
-          )}
+
+            {hasCanvas && (
+              <button
+                type="button"
+                onClick={() => setExportModalOpen(true)}
+                className="h-9 px-3 rounded-xl btn-primary-ivory text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+              >
+                <Download className="w-4 h-4" strokeWidth={2} aria-hidden="true" />
+                <span>{COPY.topBar.export}</span>
+              </button>
+            )}
+          </div>
         </div>
       </header>
 
