@@ -1,3 +1,5 @@
+import type { AdjustmentParams } from '../features/adjustment';
+
 export type AspectRatioId = '9:16' | '4:5' | '1:1' | '16:9' | 'original';
 
 export type BackgroundMode = 'smart-gradient' | 'solid' | 'custom-gradient' | 'blur';
@@ -15,6 +17,7 @@ export type ToolId =
   | 'widget'
   | 'draw'
   | 'filter'
+  | 'adjust'
   | 'layers';
 
 export type EyedropperTarget =
@@ -161,20 +164,7 @@ export interface BrushSettings {
   size: number;
 }
 
-export interface ToneAdjustments {
-  /** -50..50 */
-  brightness: number;
-  /** -50..50 */
-  contrast: number;
-  /** -100..100 */
-  saturation: number;
-  /** -50..50 */
-  temperature: number;
-  /** 0..100 */
-  vignette: number;
-  /** 0..100 */
-  grain: number;
-}
+export type ToneAdjustments = AdjustmentParams;
 
 export interface ExtractedPalette {
   gradientStart: string;

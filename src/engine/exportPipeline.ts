@@ -11,7 +11,7 @@ import type { CanvasDocumentState, ExportFormat, ExportScale } from '../types/ed
 import { drawCanvasBackground } from './backgroundRenderer';
 import { renderBrushLayerCanvas } from './brushRenderer';
 import { computeContainAndCoverScales } from './CanvasEngine';
-import { hasActiveAdjustments, renderFilteredImageCanvas } from './filterPipeline';
+import { renderFilteredImageCanvas } from './filterPipeline';
 import { getCachedImage, loadImageElement } from './imageLoader';
 import { drawPipAtOrigin, type PipImageSource } from './pipRenderer';
 import { drawStickerAtOrigin } from './stickerRenderer';
@@ -126,13 +126,13 @@ export async function renderExportCanvas(
   // 1. Background
   drawCanvasBackground(ctx, width, height, doc.background, sourceImage);
 
-  // 2. Main Photo with filter + manual tone adjustments + transform + corner clip
+  // 2. Main Photo with full-resolution 15-param Adjustment Pass -> Style Filter Pass -> transform
   if (sourceImage && doc.photoSrc) {
     const filteredCanvas = renderFilteredImageCanvas(
       sourceImage,
       doc.filter.filterId,
       doc.filter.intensity,
-      Math.max(width, height) * 1.35,
+      undefined,
       doc.adjustments,
     );
 
@@ -202,19 +202,8 @@ export async function renderExportCanvas(
     } else if (ref.kind === 'pip') {
       const pip = pipById.get(ref.id);
       if (!pip || !pip.visible) continue;
-      const rawPipImg = pipImgMap.get(pip.id) ?? null;
-      const shouldGradePip =
-        rawPipImg !== null &&
-        (doc.filter.filterId !== 'original' || hasActiveAdjustments(doc.adjustments));
-      const pipSource: PipImageSource | null = shouldGradePip
-        ? renderFilteredImageCanvas(
-            rawPipImg,
-            doc.filter.filterId,
-            doc.filter.intensity,
-            Math.max(width, height) * 0.9,
-            doc.adjustments,
-          )
-        : rawPipImg;
+      // PiP overlays and cutout stickers strictly preserve original colors (Decision 4 / ADR-02)
+      const pipSource: PipImageSource | null = pipImgMap.get(pip.id) ?? null;
       ctx.save();
       ctx.translate(pip.x * width, pip.y * height);
       ctx.rotate((pip.angle * Math.PI) / 180);

@@ -1,6 +1,10 @@
 import { create } from 'zustand';
 import { temporal } from 'zundo';
 import { getNextPipMask } from '../engine/pipRenderer';
+import {
+  createDefaultAdjustmentParams,
+  sanitizeAdjustmentParams,
+} from '../features/adjustment';
 import { getStickerDefinition } from '../registries/stickers';
 import { DEFAULT_ADJUSTMENTS } from '../storage/idbStorageAdapter';
 import type {
@@ -100,6 +104,7 @@ export interface EditorStoreState {
   exportModalOpen: boolean;
   draftsModalOpen: boolean;
   debugDrawerOpen: boolean;
+  adjustmentChromeHidden: boolean;
   eyedropperTarget: EyedropperTarget | null;
   brushSettings: BrushSettings;
   filterSubTab: 'presets' | 'adjust';
@@ -140,6 +145,7 @@ export interface EditorStoreState {
   setBackgroundMode: (mode: BackgroundMode) => void;
   setFilter: (patch: Partial<FilterState>) => void;
   setAdjustments: (patch: Partial<ToneAdjustments>) => void;
+  commitAdjustments: (params: ToneAdjustments) => void;
   resetAdjustments: () => void;
 
   // Text layer actions
@@ -198,6 +204,7 @@ export interface EditorStoreState {
   setExportModalOpen: (open: boolean) => void;
   setDraftsModalOpen: (open: boolean) => void;
   setDebugDrawerOpen: (open: boolean) => void;
+  setAdjustmentChromeHidden: (hidden: boolean) => void;
   setEyedropperTarget: (target: EyedropperTarget | null) => void;
   setBrushSettings: (patch: Partial<BrushSettings>) => void;
   setFilterSubTab: (tab: 'presets' | 'adjust') => void;
@@ -241,6 +248,7 @@ export const useEditorStore = create<EditorStoreState>()(
       exportModalOpen: false,
       draftsModalOpen: false,
       debugDrawerOpen: false,
+      adjustmentChromeHidden: false,
       eyedropperTarget: null,
       brushSettings: {
         mode: 'marker',
@@ -305,6 +313,7 @@ export const useEditorStore = create<EditorStoreState>()(
                 fitMode: matchesNineSixteen ? 'cover' : 'contain',
               },
               background: nextBackground,
+              adjustments: createDefaultAdjustmentParams(),
               palette,
             },
             activeDraftId: nextDraftId,
@@ -352,6 +361,7 @@ export const useEditorStore = create<EditorStoreState>()(
             photoWidth: 0,
             photoHeight: 0,
             photoName: null,
+            adjustments: createDefaultAdjustmentParams(),
             background:
               state.doc.background.mode === 'blur'
                 ? { ...state.doc.background, mode: 'smart-gradient' }
@@ -465,10 +475,19 @@ export const useEditorStore = create<EditorStoreState>()(
         set((state) => ({
           doc: {
             ...state.doc,
-            adjustments: {
+            adjustments: sanitizeAdjustmentParams({
               ...state.doc.adjustments,
               ...patch,
-            },
+            }),
+          },
+        }));
+      },
+
+      commitAdjustments: (params) => {
+        set((state) => ({
+          doc: {
+            ...state.doc,
+            adjustments: sanitizeAdjustmentParams(params),
           },
         }));
       },
@@ -477,7 +496,7 @@ export const useEditorStore = create<EditorStoreState>()(
         set((state) => ({
           doc: {
             ...state.doc,
-            adjustments: { ...DEFAULT_ADJUSTMENTS },
+            adjustments: createDefaultAdjustmentParams(),
           },
         }));
       },
@@ -1078,6 +1097,12 @@ export const useEditorStore = create<EditorStoreState>()(
       setDraftsModalOpen: (open) => set({ draftsModalOpen: open, eyedropperTarget: null }),
 
       setDebugDrawerOpen: (open) => set({ debugDrawerOpen: open }),
+
+      setAdjustmentChromeHidden: (hidden) =>
+        set({
+          adjustmentChromeHidden: hidden,
+          eyedropperTarget: hidden ? null : get().eyedropperTarget,
+        }),
 
       setEyedropperTarget: (target) => set({ eyedropperTarget: target }),
 

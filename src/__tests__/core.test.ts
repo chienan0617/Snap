@@ -124,12 +124,14 @@ describe('Aspect Ratios, Snap Guides & Registries', () => {
     expect(snapRotationAngle(92.1)).toEqual({ angle: 90, snapped: 90 });
   });
 
-  it('combines filter recipes with Phase 2 manual tone adjustments', () => {
+  it('combines filter recipes with 15-parameter adjustments and registers split filter/adjust tools', () => {
     expect(FONT_REGISTRY.length).toBe(16);
     expect(FILTER_REGISTRY.length).toBe(9);
+    expect(TOOL_REGISTRY.some((t) => t.id === 'filter')).toBe(true);
+    expect(TOOL_REGISTRY.some((t) => t.id === 'adjust')).toBe(true);
     expect(hasActiveAdjustments(DEFAULT_ADJUSTMENTS)).toBe(false);
 
-    const adj = { ...DEFAULT_ADJUSTMENTS, brightness: 26, contrast: 17, vignette: 30, grain: 25 };
+    const adj = { ...DEFAULT_ADJUSTMENTS, exposure: 52, contrast: 34, vignette: 30, grain: 25 };
     expect(hasActiveAdjustments(adj)).toBe(true);
 
     const combined = interpolateRecipe(getFilterDefinition('warm-film').recipe, 50, adj);

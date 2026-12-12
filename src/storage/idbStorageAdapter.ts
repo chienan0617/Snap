@@ -1,4 +1,8 @@
 import { createStore, del, get, set, type UseStore } from 'idb-keyval';
+import {
+  DEFAULT_ADJUSTMENT_PARAMS,
+  migrateLegacyAdjustments,
+} from '../features/adjustment';
 import type { CanvasDocumentState } from '../types/editor';
 import type { DraftMetadata, StorageAdapter, StoredDraft } from '../types/storage';
 
@@ -6,14 +10,7 @@ const DRAFTS_INDEX_KEY = 'ca_studio_drafts_index_v1';
 const DRAFT_PREFIX = 'ca_studio_draft_doc_v1:';
 const ACTIVE_DRAFT_KEY = 'ca_studio_active_draft_v1';
 
-export const DEFAULT_ADJUSTMENTS = {
-  brightness: 0,
-  contrast: 0,
-  saturation: 0,
-  temperature: 0,
-  vignette: 0,
-  grain: 0,
-} as const;
+export const DEFAULT_ADJUSTMENTS = DEFAULT_ADJUSTMENT_PARAMS;
 
 let cachedStore: UseStore | null = null;
 const memoryFallback = new Map<string, unknown>();
@@ -115,7 +112,9 @@ export function normalizeLoadedDocument(
     photoTransform: { ...fallback.photoTransform, ...(raw.photoTransform ?? {}) },
     background: { ...fallback.background, ...(raw.background ?? {}) },
     filter: { ...fallback.filter, ...(raw.filter ?? {}) },
-    adjustments: { ...DEFAULT_ADJUSTMENTS, ...(raw.adjustments ?? {}) },
+    adjustments: migrateLegacyAdjustments(
+      raw.adjustments as Record<string, unknown> | null | undefined,
+    ),
     palette: { ...fallback.palette, ...(raw.palette ?? {}) },
     textLayers,
     stickerLayers,

@@ -12,6 +12,7 @@ import {
   Redo2,
   Save,
   SlidersHorizontal,
+  Sparkles,
   Sticker,
   Type,
   Undo2,
@@ -20,6 +21,7 @@ import {
 import { useStore } from 'zustand';
 import caLogoUrl from '../../assets/ca-logo.svg';
 import { COPY } from '../../constants/copy.zh-TW';
+import { countModifiedParams } from '../../features/adjustment';
 import { useLongPress } from '../../hooks/useLongPress';
 import { TOOL_REGISTRY, type ToolDefinition } from '../../registries/tools';
 import { useEditorStore } from '../../store/useEditorStore';
@@ -34,6 +36,7 @@ const ICON_MAP: Record<ToolDefinition['iconName'], LucideIcon> = {
   Sticker,
   LayoutGrid,
   PenTool,
+  Sparkles,
   SlidersHorizontal,
   Layers,
 };
@@ -45,6 +48,7 @@ interface MobileChromeProps {
   onRemoveCutoutFromLibrary: (id: string) => Promise<void>;
   onGoHome: () => Promise<void>;
   onSaveNow: () => Promise<void>;
+  onOpenAdjustmentMode: () => void;
 }
 
 export function MobileChrome({
@@ -54,12 +58,16 @@ export function MobileChrome({
   onRemoveCutoutFromLibrary,
   onGoHome,
   onSaveNow,
+  onOpenAdjustmentMode,
 }: MobileChromeProps) {
   const hasCanvas = useEditorStore((s) => s.doc.hasCanvas);
+  const hasPhoto = useEditorStore((s) => Boolean(s.doc.photoSrc));
+  const adjustments = useEditorStore((s) => s.doc.adjustments);
   const activeTool = useEditorStore((s) => s.activeTool);
   const selectedLayer = useEditorStore((s) => s.selectedLayer);
   const mobileSheetOpen = useEditorStore((s) => s.mobileSheetOpen);
   const editingTextId = useEditorStore((s) => s.editingTextId);
+  const adjustmentChromeHidden = useEditorStore((s) => s.adjustmentChromeHidden);
   const draggingLayerOnMobile = useEditorStore((s) => s.draggingLayerOnMobile);
 
   const setActiveTool = useEditorStore((s) => s.setActiveTool);
@@ -76,9 +84,10 @@ export function MobileChrome({
   const pastCount = useStore(useEditorStore.temporal, (s) => s.pastStates.length);
   const futureCount = useStore(useEditorStore.temporal, (s) => s.futureStates.length);
 
-  if (editingTextId) return null;
+  if (editingTextId || adjustmentChromeHidden) return null;
 
   const selectedTextId = selectedLayer?.kind === 'text' ? selectedLayer.id : null;
+  const hasModifiedAdjustments = countModifiedParams(adjustments) > 0;
 
   return (
     <>
@@ -192,18 +201,27 @@ export function MobileChrome({
         >
           {TOOL_REGISTRY.map((tool) => {
             const Icon = ICON_MAP[tool.iconName];
+            const isAdjustTool = tool.id === 'adjust';
             const isActive =
               tool.id === 'text'
                 ? Boolean(selectedTextId)
-                : mobileSheetOpen && activeTool === tool.id;
+                : !isAdjustTool && mobileSheetOpen && activeTool === tool.id;
 
             return (
               <button
                 key={tool.id}
                 type="button"
+                data-testid={isAdjustTool ? 'tool-adjust-btn' : `tool-${tool.id}-btn`}
+                disabled={isAdjustTool && !hasPhoto}
                 aria-label={tool.label}
                 aria-pressed={isActive}
                 onClick={() => {
+                  if (isAdjustTool) {
+                    setMobileSheetOpen(false);
+                    onOpenAdjustmentMode();
+                    return;
+                  }
+
                   // Unified Add + Edit Text: tapping T edits selected text layer or adds a new one directly
                   if (tool.id === 'text') {
                     setMobileSheetOpen(false);
@@ -228,11 +246,17 @@ export function MobileChrome({
                     setActiveTool(tool.id, true);
                   }
                 }}
-                className={`pointer-events-auto w-10 h-10 sm:w-11 sm:h-11 rounded-full glass-bar flex items-center justify-center active:scale-95 transition-all cursor-pointer ${
+                className={`relative pointer-events-auto w-10 h-10 sm:w-11 sm:h-11 rounded-full glass-bar flex items-center justify-center active:scale-95 transition-all cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed ${
                   isActive ? 'glass-capsule-active text-white' : 'text-[#F4F5F7]'
                 }`}
               >
                 <Icon className="w-[18px] h-[18px]" strokeWidth={1.75} aria-hidden="true" />
+                {isAdjustTool && hasModifiedAdjustments && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-[#F59E0B]"
+                  />
+                )}
               </button>
             );
           })}

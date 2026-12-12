@@ -1,7 +1,13 @@
-import { Suspense, useCallback, useEffect, useRef, type ChangeEvent } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useRef, type ChangeEvent } from 'react';
 import { LazyStickerCutoutModal, type StickerResult } from '../../addons/sticker-cutout';
 import { COPY } from '../../constants/copy.zh-TW';
-import { loadPhotoFile } from '../../engine/imageLoader';
+import { buildStyleFilterPassParams } from '../../engine/filterPipeline';
+import { getCachedImage, loadImageElement, loadPhotoFile } from '../../engine/imageLoader';
+import {
+  AdjustmentOverlay,
+  createCanvasHostAdapter,
+  useAdjustmentStore,
+} from '../../features/adjustment';
 import { useAutoSaveDrafts } from '../../hooks/useAutoSaveDrafts';
 import { useCutoutLibrary } from '../../hooks/useCutoutLibrary';
 import { useIsMobile } from '../../hooks/useIsMobile';
@@ -26,6 +32,7 @@ export function StudioShell() {
   const isMobile = useIsMobile();
   const hasCanvas = useEditorStore((s) => s.doc.hasCanvas);
   const hasPhoto = useEditorStore((s) => Boolean(s.doc.photoSrc));
+  const adjustmentChromeHidden = useEditorStore((s) => s.adjustmentChromeHidden);
   const palette = useEditorStore((s) => s.doc.palette);
   const toast = useEditorStore((s) => s.toast);
 
@@ -40,6 +47,8 @@ export function StudioShell() {
   const startBlankCanvas = useEditorStore((s) => s.startBlankCanvas);
   const createNewEmptyStudio = useEditorStore((s) => s.createNewEmptyStudio);
   const setDebugDrawerOpen = useEditorStore((s) => s.setDebugDrawerOpen);
+  const setAdjustmentChromeHidden = useEditorStore((s) => s.setAdjustmentChromeHidden);
+  const commitAdjustments = useEditorStore((s) => s.commitAdjustments);
   const showToast = useEditorStore((s) => s.showToast);
   const clearToast = useEditorStore((s) => s.clearToast);
 
@@ -129,6 +138,63 @@ export function StudioShell() {
       }
     },
     [buildSavedCutoutRecord, saveCutoutToLibrary, showToast],
+  );
+
+  const handleOpenAdjustmentMode = useCallback(() => {
+    const state = useEditorStore.getState();
+    const photoSrc = state.doc.photoSrc;
+    if (!photoSrc) {
+      showToast('請先匯入照片再進行參數調整', 'error');
+      return;
+    }
+
+    const launch = () => {
+      const latest = useEditorStore.getState();
+      const stylePass = buildStyleFilterPassParams(
+        latest.doc.filter.filterId,
+        latest.doc.filter.intensity,
+      );
+      useAdjustmentStore.getState().openSession(latest.doc.adjustments, {
+        defaultHistogramVisible: !isMobile,
+        activeStyleFilterLabel: stylePass
+          ? `${stylePass.label} ${stylePass.intensity}%`
+          : null,
+      });
+    };
+
+    if (getCachedImage(photoSrc)) {
+      launch();
+    } else {
+      void loadImageElement(photoSrc)
+        .then(() => launch())
+        .catch(() => showToast('無法讀取主照片來源，請重新匯入照片。', 'error'));
+    }
+  }, [isMobile, showToast]);
+
+  const adjustmentAdapter = useMemo(
+    () =>
+      createCanvasHostAdapter({
+        getBasePhotoSource: () => {
+          const src = useEditorStore.getState().doc.photoSrc;
+          return src ? getCachedImage(src) : null;
+        },
+        getRawAdjustments: () => useEditorStore.getState().doc.adjustments,
+        getActiveStyleFilter: () => {
+          const { filterId, intensity } = useEditorStore.getState().doc.filter;
+          return buildStyleFilterPassParams(filterId, intensity);
+        },
+        onCommitParams: async (params) => {
+          commitAdjustments(params);
+          showToast('已套用暗房調色參數', 'success');
+        },
+        onSetMainChromeHidden: (hidden) => {
+          setAdjustmentChromeHidden(hidden);
+        },
+        onNotify: (message, tone) => {
+          showToast(message, tone);
+        },
+      }),
+    [commitAdjustments, setAdjustmentChromeHidden, showToast],
   );
 
   const handleGoHome = useCallback(async () => {
@@ -309,9 +375,13 @@ export function StudioShell() {
       {/* Desktop workbench layout (>= 768px) */}
       {!isMobile ? (
         <div className="relative z-10 flex flex-col h-full w-full">
-          <DesktopTopBar onGoHome={handleGoHome} onSaveNow={saveCurrentNow} />
+          {!adjustmentChromeHidden && (
+            <DesktopTopBar onGoHome={handleGoHome} onSaveNow={saveCurrentNow} />
+          )}
           <div className="flex-1 min-h-0 flex">
-            <DesktopToolRail />
+            {!adjustmentChromeHidden && (
+              <DesktopToolRail onOpenAdjustmentMode={handleOpenAdjustmentMode} />
+            )}
             <main className="flex-1 min-w-0 h-full relative">
               {hasCanvas ? (
                 <CanvasViewport
@@ -330,12 +400,15 @@ export function StudioShell() {
                 />
               )}
             </main>
-            <DesktopInspector
-              onRequestUpload={triggerFilePicker}
-              onRequestPipUpload={triggerPipPicker}
-              onRequestCutoutUpload={triggerCutoutPicker}
-              onRemoveCutoutFromLibrary={removeCutoutFromLibrary}
-            />
+            {!adjustmentChromeHidden && (
+              <DesktopInspector
+                onRequestUpload={triggerFilePicker}
+                onRequestPipUpload={triggerPipPicker}
+                onRequestCutoutUpload={triggerCutoutPicker}
+                onRemoveCutoutFromLibrary={removeCutoutFromLibrary}
+                onOpenAdjustmentMode={handleOpenAdjustmentMode}
+              />
+            )}
           </div>
         </div>
       ) : (
@@ -366,10 +439,14 @@ export function StudioShell() {
             onRemoveCutoutFromLibrary={removeCutoutFromLibrary}
             onGoHome={handleGoHome}
             onSaveNow={saveCurrentNow}
+            onOpenAdjustmentMode={handleOpenAdjustmentMode}
           />
           <MobileTrashZone />
         </div>
       )}
+
+      {/* Full-Screen Immersive 15-Parameter Darkroom Adjustment Mode */}
+      <AdjustmentOverlay adapter={adjustmentAdapter} />
 
       {/* Unified Traditional Chinese IME Text Editor Overlay */}
       <ImeTextOverlay isMobile={isMobile} />

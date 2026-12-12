@@ -26,7 +26,6 @@ import {
   Music2,
   PenTool,
   Pipette,
-  RotateCcw,
   RotateCw,
   Scissors,
   Search,
@@ -59,7 +58,6 @@ import type {
   BackgroundMode,
   BrushMode,
   StickerKind,
-  ToneAdjustments,
 } from '../../types/editor';
 import { StudioColorTrigger } from '../ui/StudioColorPicker';
 
@@ -69,20 +67,6 @@ interface MobileToolHudProps {
   onRequestCutoutUpload: () => void;
   onRemoveCutoutFromLibrary: (id: string) => Promise<void>;
 }
-
-const ADJUSTMENT_ITEMS: readonly {
-  key: keyof ToneAdjustments;
-  label: string;
-  min: number;
-  max: number;
-}[] = [
-  { key: 'brightness', label: '亮度', min: -50, max: 50 },
-  { key: 'contrast', label: '對比', min: -50, max: 50 },
-  { key: 'saturation', label: '飽和', min: -100, max: 100 },
-  { key: 'temperature', label: '色溫', min: -50, max: 50 },
-  { key: 'vignette', label: '暗角', min: 0, max: 100 },
-  { key: 'grain', label: '顆粒', min: 0, max: 100 },
-];
 
 const BRUSH_MODES: readonly { id: BrushMode; label: string; Icon: LucideIcon }[] = [
   { id: 'marker', label: '麥克筆', Icon: PenTool },
@@ -138,8 +122,6 @@ export function MobileToolHud({
   const setBackground = useEditorStore((s) => s.setBackground);
   const setBackgroundMode = useEditorStore((s) => s.setBackgroundMode);
   const setFilter = useEditorStore((s) => s.setFilter);
-  const setAdjustments = useEditorStore((s) => s.setAdjustments);
-  const resetAdjustments = useEditorStore((s) => s.resetAdjustments);
   const setComparingOriginal = useEditorStore((s) => s.setComparingOriginal);
   const setBrushSettings = useEditorStore((s) => s.setBrushSettings);
   const clearBrushStrokes = useEditorStore((s) => s.clearBrushStrokes);
@@ -161,7 +143,6 @@ export function MobileToolHud({
   const setDrawingVisible = useEditorStore((s) => s.setDrawingVisible);
   const showToast = useEditorStore((s) => s.showToast);
 
-  const [activeAdjKey, setActiveAdjKey] = useState<keyof ToneAdjustments | null>(null);
   const [photoSliderMode, setPhotoSliderMode] = useState<'scale' | 'radius'>('scale');
   const [widgetQuery, setWidgetQuery] = useState('');
   const [widgetCategory, setWidgetCategory] = useState<StickerCategory>('all');
@@ -174,8 +155,6 @@ export function MobileToolHud({
     9,
   );
   const hasBasePhoto = Boolean(doc.photoSrc);
-  const filterPreviewSrc = doc.photoSrc ?? doc.pipLayers[0]?.src ?? null;
-  const hasAnyPhoto = Boolean(filterPreviewSrc);
 
   const closeTool = () => {
     setMobileSheetOpen(false);
@@ -208,11 +187,8 @@ export function MobileToolHud({
     />
   );
 
-  // 1. FILTER & TONE ADJUSTMENTS HUD
+  // 1. PURE STYLE FILTERS HUD (legacy 6 basic sliders replaced by full-screen Adjustment Mode)
   if (activeTool === 'filter') {
-    const activeAdj = activeAdjKey
-      ? ADJUSTMENT_ITEMS.find((a) => a.key === activeAdjKey) ?? null
-      : null;
     const anyAdjusted = hasActiveAdjustments(doc.adjustments);
     const hasGrade = doc.filter.filterId !== 'original' || anyAdjusted;
 
@@ -220,48 +196,33 @@ export function MobileToolHud({
       <>
         {edgeScrim}
 
-        {hasAnyPhoto && (
-          <div className="pointer-events-none fixed left-3 inset-y-0 z-30 flex items-center gap-2 animate-panel-in">
-            <div className="pointer-events-auto flex flex-col gap-1.5">
-              {ADJUSTMENT_ITEMS.map((item) => {
-                const selected = activeAdjKey === item.key;
-                const val = doc.adjustments[item.key];
-                return (
-                  <button
-                    key={item.key}
-                    type="button"
-                    aria-pressed={selected}
-                    onClick={() => setActiveAdjKey(selected ? null : item.key)}
-                    className={`min-h-[34px] px-2.5 rounded-full text-[11px] font-medium flex items-center justify-between gap-1.5 cursor-pointer glass-bar ${
-                      selected ? 'glass-capsule-active text-white' : 'text-[#F4F5F7]'
-                    }`}
-                  >
-                    <span>{item.label}</span>
-                    {val !== 0 && (
-                      <span className="font-numeric text-[11px] text-white">
-                        {val > 0 && item.min < 0 ? `+${val}` : val}
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
-
-              {anyAdjusted && (
-                <button
-                  type="button"
-                  aria-label={COPY.filter.resetAdjustments}
-                  onClick={() => {
-                    resetAdjustments();
-                    setActiveAdjKey(null);
-                  }}
-                  className="min-h-[34px] px-2.5 rounded-full glass-bar text-[11px] text-[#C5C9D4] flex items-center justify-center gap-1 cursor-pointer"
-                >
-                  <RotateCcw className="w-3 h-3" strokeWidth={1.75} aria-hidden="true" />
-                  <span>重設</span>
-                </button>
+        <div
+          role="region"
+          aria-label="濾鏡快速選擇列"
+          className="fixed inset-x-0 bottom-0 z-30 px-3 pb-3 safe-bottom space-y-2 animate-sheet-up"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 min-w-0 flex-1">
+              {doc.filter.filterId !== 'original' && hasBasePhoto && (
+                <div className="flex-1 max-w-[220px] px-3 py-1 rounded-full glass-bar flex items-center gap-2">
+                  <span className="text-[11px] text-[#C5C9D4] shrink-0">強度</span>
+                  <input
+                    type="range"
+                    aria-label="濾鏡強度"
+                    min={0}
+                    max={100}
+                    step={1}
+                    value={doc.filter.intensity}
+                    onChange={(e) => setFilter({ intensity: Number(e.target.value) })}
+                    className="obsidian-slider"
+                  />
+                  <span className="font-numeric text-[11px] text-white shrink-0 w-8 text-right">
+                    {doc.filter.intensity}%
+                  </span>
+                </div>
               )}
 
-              {hasGrade && (
+              {hasBasePhoto && hasGrade && (
                 <button
                   type="button"
                   aria-label={COPY.filter.compareOriginal}
@@ -269,7 +230,7 @@ export function MobileToolHud({
                   onPointerUp={() => setComparingOriginal(false)}
                   onPointerLeave={() => setComparingOriginal(false)}
                   onPointerCancel={() => setComparingOriginal(false)}
-                  className={`min-h-[34px] px-2.5 rounded-full glass-bar text-[11px] font-medium flex items-center justify-center gap-1 select-none cursor-pointer ${
+                  className={`shrink-0 min-h-[36px] px-2.5 rounded-full glass-bar text-[11px] font-medium flex items-center gap-1 select-none cursor-pointer ${
                     comparingOriginal ? 'glass-capsule-active text-white' : 'text-[#F4F5F7]'
                   }`}
                 >
@@ -278,56 +239,6 @@ export function MobileToolHud({
                 </button>
               )}
             </div>
-
-            {/* Bare container-less vertical slider */}
-            {activeAdj && (
-              <div className="pointer-events-auto flex flex-col items-center gap-1.5 animate-panel-in">
-                <span className="font-numeric text-[11px] font-semibold text-white drop-shadow-[0_1px_4px_rgba(0,0,0,0.85)]">
-                  {doc.adjustments[activeAdj.key] > 0 && activeAdj.min < 0
-                    ? `+${doc.adjustments[activeAdj.key]}`
-                    : doc.adjustments[activeAdj.key]}
-                </span>
-                <input
-                  type="range"
-                  aria-label={activeAdj.label}
-                  min={activeAdj.min}
-                  max={activeAdj.max}
-                  step={1}
-                  value={doc.adjustments[activeAdj.key]}
-                  onChange={(e) => setAdjustments({ [activeAdj.key]: Number(e.target.value) })}
-                  className="vertical-glass-slider"
-                />
-              </div>
-            )}
-          </div>
-        )}
-
-        <div
-          role="region"
-          aria-label="濾鏡快速選擇列"
-          className="fixed inset-x-0 bottom-0 z-30 px-3 pb-3 safe-bottom space-y-2 animate-sheet-up"
-        >
-          <div className="flex items-center justify-between gap-2">
-            {doc.filter.filterId !== 'original' && hasAnyPhoto ? (
-              <div className="flex-1 max-w-[240px] px-3 py-1 rounded-full glass-bar flex items-center gap-2">
-                <span className="text-[11px] text-[#C5C9D4] shrink-0">強度</span>
-                <input
-                  type="range"
-                  aria-label="濾鏡強度"
-                  min={0}
-                  max={100}
-                  step={1}
-                  value={doc.filter.intensity}
-                  onChange={(e) => setFilter({ intensity: Number(e.target.value) })}
-                  className="obsidian-slider"
-                />
-                <span className="font-numeric text-[11px] text-white shrink-0 w-8 text-right">
-                  {doc.filter.intensity}%
-                </span>
-              </div>
-            ) : (
-              <span />
-            )}
             {renderCloseBadge('濾鏡')}
           </div>
 
@@ -338,7 +249,7 @@ export function MobileToolHud({
                 <button
                   key={preset.id}
                   type="button"
-                  disabled={!hasAnyPhoto && preset.id !== 'original'}
+                  disabled={!hasBasePhoto && preset.id !== 'original'}
                   aria-pressed={active}
                   onClick={() =>
                     setFilter({
@@ -351,9 +262,9 @@ export function MobileToolHud({
                   }`}
                 >
                   <div className="w-full aspect-square rounded-lg overflow-hidden bg-[#16181F]">
-                    {filterPreviewSrc ? (
+                    {doc.photoSrc ? (
                       <img
-                        src={filterPreviewSrc}
+                        src={doc.photoSrc}
                         alt=""
                         aria-hidden="true"
                         style={{ filter: preset.cssPreview }}

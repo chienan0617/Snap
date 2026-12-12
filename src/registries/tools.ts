@@ -12,6 +12,7 @@ export interface ToolDefinition {
     | 'Sticker'
     | 'LayoutGrid'
     | 'PenTool'
+    | 'Sparkles'
     | 'SlidersHorizontal'
     | 'Layers';
   shortcut?: string;
@@ -69,16 +70,23 @@ export const TOOL_REGISTRY: readonly ToolDefinition[] = [
   },
   {
     id: 'filter',
-    label: '濾鏡與調色',
+    label: '風格濾鏡',
     shortLabel: '濾鏡',
-    iconName: 'SlidersHorizontal',
+    iconName: 'Sparkles',
     shortcut: '8',
+  },
+  {
+    id: 'adjust',
+    label: '調整參數',
+    shortLabel: '調整',
+    iconName: 'SlidersHorizontal',
+    shortcut: '9',
   },
   {
     id: 'layers',
     label: '圖層管理',
     shortLabel: '圖層',
     iconName: 'Layers',
-    shortcut: '9',
+    shortcut: '0',
   },
 ] as const;

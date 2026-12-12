@@ -6,7 +6,10 @@ export default tseslint.config(
   { ignores: ['dist', 'node_modules'] },
   {
     extends: [js.configs.recommended, ...tseslint.configs.recommended],
-    files: ['src/addons/sticker-cutout/**/*.{ts,tsx}'],
+    files: [
+      'src/addons/sticker-cutout/**/*.{ts,tsx}',
+      'src/features/adjustment/**/*.{ts,tsx}',
+    ],
     languageOptions: {
       ecmaVersion: 2022,
     },

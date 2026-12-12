@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { COPY } from '../constants/copy.zh-TW';
+import { useAdjustmentStore } from '../features/adjustment';
 import { useEditorStore } from '../store/useEditorStore';
 
 interface UseKeyboardShortcutsOptions {
@@ -15,6 +16,8 @@ export function useKeyboardShortcuts({
     const handleKeyDown = (e: KeyboardEvent) => {
       // Never intercept Traditional Chinese / CJK IME composition events
       if (e.isComposing || e.keyCode === 229) return;
+      // Yield completely while full-screen Adjustment Mode handles its own darkroom shortcuts
+      if (useAdjustmentStore.getState().isOpen) return;
 
       const state = useEditorStore.getState();
       const activeEl = document.activeElement;
@@ -125,6 +128,7 @@ export function useKeyboardShortcuts({
     };
 
     const handlePaste = (e: ClipboardEvent) => {
+      if (useAdjustmentStore.getState().isOpen) return;
       const state = useEditorStore.getState();
       if (state.editingTextId) return;
 

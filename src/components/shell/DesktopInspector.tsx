@@ -16,6 +16,7 @@ interface DesktopInspectorProps {
   onRequestPipUpload: () => void;
   onRequestCutoutUpload: () => void;
   onRemoveCutoutFromLibrary: (id: string) => Promise<void>;
+  onOpenAdjustmentMode: () => void;
 }
 
 export function DesktopInspector({
@@ -23,6 +24,7 @@ export function DesktopInspector({
   onRequestPipUpload,
   onRequestCutoutUpload,
   onRemoveCutoutFromLibrary,
+  onOpenAdjustmentMode,
 }: DesktopInspectorProps) {
   const activeTool = useEditorStore((s) => s.activeTool);
   const desktopInspectorOpen = useEditorStore((s) => s.desktopInspectorOpen);
@@ -79,7 +81,7 @@ export function DesktopInspector({
         ) : activeTool === 'draw' ? (
           <DrawPanel />
         ) : activeTool === 'filter' ? (
-          <FilterPanel compact={false} />
+          <FilterPanel compact={false} onOpenAdjustmentMode={onOpenAdjustmentMode} />
         ) : (
           <LayersPanel />
         )}

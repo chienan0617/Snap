@@ -2,7 +2,7 @@ import { Canvas, FabricImage, Rect, type TOriginX, type TOriginY } from 'fabric'
 import { resolveLogicalCanvasSize } from '../registries/ratios';
 import { drawCanvasBackground } from './backgroundRenderer';
 import { renderBrushLayerCanvas } from './brushRenderer';
-import { hasActiveAdjustments, renderFilteredImageCanvas } from './filterPipeline';
+import { renderFilteredImageCanvas } from './filterPipeline';
 import { getCachedImage } from './imageLoader';
 import { rgbToHex } from './paletteExtractor';
 import { StyledPipObject, type PipImageSource } from './pipRenderer';
@@ -77,7 +77,6 @@ export class CanvasEngine {
   private textObjects = new Map<string, StyledTextObject>();
   private stickerObjects = new Map<string, StyledStickerObject>();
   private pipObjects = new Map<string, StyledPipObject>();
-  private filteredPipCache = new Map<string, { key: string; canvas: HTMLCanvasElement }>();
 
   private sourceImage: HTMLImageElement | null = null;
   private lastPhotoKey = '';
@@ -365,36 +364,12 @@ export class CanvasEngine {
         if (!pipIds.has(id)) {
           this.canvas.remove(obj);
           this.pipObjects.delete(id);
-          this.filteredPipCache.delete(id);
         }
       }
-      const pipNeedsGrading =
-        !comparingOriginal &&
-        (doc.filter.filterId !== 'original' || hasActiveAdjustments(doc.adjustments));
-      const pipFilterSuffix = pipNeedsGrading
-        ? `${doc.filter.filterId}|${doc.filter.intensity}|${JSON.stringify(doc.adjustments)}`
-        : 'RAW';
-
+      // PiP overlays and cutout stickers strictly preserve original colors (Decision 4 / ADR-02)
       for (const pip of doc.pipLayers) {
         const rawPipImg = getCachedImage(pip.src);
-        let pipSource: PipImageSource | null = rawPipImg;
-        if (rawPipImg && pipNeedsGrading) {
-          const cacheKey = `${pip.src}|${pipFilterSuffix}`;
-          const cached = this.filteredPipCache.get(pip.id);
-          if (cached && cached.key === cacheKey) {
-            pipSource = cached.canvas;
-          } else {
-            const graded = renderFilteredImageCanvas(
-              rawPipImg,
-              doc.filter.filterId,
-              doc.filter.intensity,
-              840,
-              doc.adjustments,
-            );
-            this.filteredPipCache.set(pip.id, { key: cacheKey, canvas: graded });
-            pipSource = graded;
-          }
-        }
+        const pipSource: PipImageSource | null = rawPipImg;
 
         let obj = this.pipObjects.get(pip.id);
         if (!obj) {
