@@ -16,6 +16,7 @@ function makeRecord(overrides: Partial<StudioProjectRecord> = {}): StudioProject
     thumbnailDataUrl: overrides.thumbnailDataUrl ?? null,
     durationMs: overrides.durationMs !== undefined ? overrides.durationMs : 12_500,
     aspectRatio: overrides.aspectRatio ?? '9:16',
+    ...(overrides.trackCount !== undefined ? { trackCount: overrides.trackCount } : {}),
     createdAt: overrides.createdAt ?? now - 10_000,
     updatedAt: overrides.updatedAt ?? now,
     schemaVersion: 1,
@@ -90,6 +91,26 @@ describe('projectRepository', () => {
     expect(deleteDraft).toHaveBeenCalledWith('draft_photo_1');
     const afterRemove = await repo.listRecent();
     expect(afterRemove.map((m) => m.id)).toEqual(['vid_1']);
+  });
+
+  it('preserves audio project records with durationMs and trackCount', async () => {
+    const repo = createProjectRepository({ photoDraftsBridge: null, forceMemory: true });
+    await repo.upsert(
+      makeRecord({
+        id: 'aud_1',
+        kind: 'audio',
+        title: 'Podcast 第 12 集',
+        durationMs: 125_000,
+        aspectRatio: 'original',
+        trackCount: 4,
+      }),
+    );
+
+    const list = await repo.listRecent();
+    expect(list).toHaveLength(1);
+    expect(list[0].kind).toBe('audio');
+    expect(list[0].durationMs).toBe(125_000);
+    expect(list[0].trackCount).toBe(4);
   });
 
   it('rejects malformed project metadata safely', () => {

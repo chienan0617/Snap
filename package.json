@@ -9,9 +9,10 @@
     "preview": "vite preview",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "lint": "eslint src/addons/sticker-cutout src/features/adjustment src/features/hub src/features/video"
+    "lint": "eslint src/addons/sticker-cutout src/features/adjustment src/features/hub src/features/video src/features/audio"
   },
   "dependencies": {
+    "@breezystack/lamejs": "^1.2.7",
     "@huggingface/transformers": "^4.3.2",
     "fabric": "^7.0.0",
     "idb-keyval": "^6.3.0",

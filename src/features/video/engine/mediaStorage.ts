@@ -1,10 +1,10 @@
+import {
+  MEDIA_FALLBACK_STORE_NAME,
+  openProjectsDatabase,
+} from '../../hub/storage/projectRepository';
 import { MAX_SINGLE_FILE_BYTES } from '../constants/videoConfig';
 import type { Result, VideoError } from '../types/video.types';
 
-const DB_NAME = 'ca_studio_projects_db';
-const DB_VERSION = 1;
-const PROJECTS_STORE_NAME = 'projects';
-const MEDIA_FALLBACK_STORE_NAME = 'media_blobs_fallback';
 const OPFS_ROOT_DIR = 'ca_studio_media';
 const METADATA_TIMEOUT_MS = 15_000;
 
@@ -77,45 +77,8 @@ async function getOpfsRoot(): Promise<FileSystemDirectoryHandle | null> {
   }
 }
 
-let cachedFallbackDb: Promise<IDBDatabase | null> | null = null;
-
 function openFallbackDb(): Promise<IDBDatabase | null> {
-  if (typeof indexedDB === 'undefined') return Promise.resolve(null);
-  if (cachedFallbackDb) return cachedFallbackDb;
-
-  cachedFallbackDb = new Promise<IDBDatabase | null>((resolve) => {
-    try {
-      const req = indexedDB.open(DB_NAME, DB_VERSION);
-      req.onupgradeneeded = () => {
-        const db = req.result;
-        if (!db.objectStoreNames.contains(PROJECTS_STORE_NAME)) {
-          const pStore = db.createObjectStore(PROJECTS_STORE_NAME, { keyPath: 'id' });
-          pStore.createIndex('by_updatedAt', 'updatedAt', { unique: false });
-        }
-        if (!db.objectStoreNames.contains(MEDIA_FALLBACK_STORE_NAME)) {
-          const mStore = db.createObjectStore(MEDIA_FALLBACK_STORE_NAME, { keyPath: 'assetId' });
-          mStore.createIndex('by_projectId', 'projectId', { unique: false });
-        }
-      };
-      req.onsuccess = () => {
-        const db = req.result;
-        db.onversionchange = () => {
-          db.close();
-          cachedFallbackDb = null;
-        };
-        resolve(db);
-      };
-      req.onerror = () => {
-        cachedFallbackDb = null;
-        resolve(null);
-      };
-    } catch {
-      cachedFallbackDb = null;
-      resolve(null);
-    }
-  });
-
-  return cachedFallbackDb;
+  return openProjectsDatabase();
 }
 
 function idbPutMedia(db: IDBDatabase, record: FallbackMediaRecord): Promise<void> {

@@ -9,12 +9,15 @@ import type {
 } from '../types/project.types';
 
 export type ProjectMediaCleaner = (projectId: string) => Promise<void>;
+export type PendingVideoEntryHint = 'bgm-shared' | null;
 
 export interface HubStoreState {
   activeWorkspace: WorkspaceView;
   activeProjectId: string | null;
   /** Distinguishes opening a brand-new photo canvas vs resuming a saved photo draft */
   photoEntryMode: 'new' | 'draft';
+  /** One-shot hint instructing Video Studio to open directly on the Shared BGM tab */
+  pendingVideoEntryHint: PendingVideoEntryHint;
   /** Incremented whenever a fresh project session is created so workspace mounts cleanly */
   sessionNonce: number;
   recentProjects: StudioProjectMeta[];
@@ -28,6 +31,8 @@ export interface HubStoreActions {
   loadRecentProjects: () => Promise<void>;
   setFilterKind: (kind: ProjectFilterKind) => void;
   createNewProject: (kind: ProjectKind) => string;
+  openNewVideoWithSharedBgm: () => string;
+  consumePendingVideoEntryHint: () => void;
   openProject: (id: string, kind: ProjectKind) => void;
   returnToHub: () => Promise<void>;
   deleteProject: (id: string, kind: ProjectKind, cleanMedia?: ProjectMediaCleaner) => Promise<void>;
@@ -40,6 +45,7 @@ export type HubStore = HubStoreState & HubStoreActions;
 
 let activeRepository: ProjectRepository = projectRepository;
 let registeredVideoCleaner: ProjectMediaCleaner | null = null;
+let registeredAudioCleaner: ProjectMediaCleaner | null = null;
 
 export function configureHubRepository(repo: ProjectRepository): void {
   activeRepository = repo;
@@ -47,6 +53,10 @@ export function configureHubRepository(repo: ProjectRepository): void {
 
 export function registerVideoProjectCleaner(cleaner: ProjectMediaCleaner | null): void {
   registeredVideoCleaner = cleaner;
+}
+
+export function registerAudioProjectCleaner(cleaner: ProjectMediaCleaner | null): void {
+  registeredAudioCleaner = cleaner;
 }
 
 function generateProjectId(kind: ProjectKind): string {
@@ -60,6 +70,7 @@ export const useHubStore = create<HubStore>((set, get) => ({
   activeWorkspace: 'hub',
   activeProjectId: null,
   photoEntryMode: 'new',
+  pendingVideoEntryHint: null,
   sessionNonce: 0,
   recentProjects: [],
   filterKind: 'all',
@@ -86,8 +97,9 @@ export const useHubStore = create<HubStore>((set, get) => ({
     const newId = generateProjectId(kind);
     set((state) => ({
       activeWorkspace: kind,
-      activeProjectId: kind === 'video' ? newId : null,
+      activeProjectId: kind === 'photo' ? null : newId,
       photoEntryMode: 'new',
+      pendingVideoEntryHint: null,
       sessionNonce: state.sessionNonce + 1,
       autoSaveStatus: 'idle',
       lastError: null,
@@ -95,11 +107,28 @@ export const useHubStore = create<HubStore>((set, get) => ({
     return newId;
   },
 
+  openNewVideoWithSharedBgm: () => {
+    const newId = generateProjectId('video');
+    set((state) => ({
+      activeWorkspace: 'video',
+      activeProjectId: newId,
+      photoEntryMode: 'new',
+      pendingVideoEntryHint: 'bgm-shared',
+      sessionNonce: state.sessionNonce + 1,
+      autoSaveStatus: 'idle',
+      lastError: null,
+    }));
+    return newId;
+  },
+
+  consumePendingVideoEntryHint: () => set({ pendingVideoEntryHint: null }),
+
   openProject: (id, kind) => {
     set((state) => ({
       activeWorkspace: kind,
       activeProjectId: id,
       photoEntryMode: 'draft',
+      pendingVideoEntryHint: null,
       sessionNonce: state.sessionNonce + 1,
       autoSaveStatus: 'saved',
       lastError: null,
@@ -110,6 +139,7 @@ export const useHubStore = create<HubStore>((set, get) => ({
     set({
       activeWorkspace: 'hub',
       activeProjectId: null,
+      pendingVideoEntryHint: null,
       autoSaveStatus: 'idle',
     });
     await get().loadRecentProjects();
@@ -123,6 +153,11 @@ export const useHubStore = create<HubStore>((set, get) => ({
         if (cleaner) {
           await cleaner(id).catch(() => undefined);
         }
+      } else if (kind === 'audio') {
+        const cleaner = cleanMedia ?? registeredAudioCleaner;
+        if (cleaner) {
+          await cleaner(id).catch(() => undefined);
+        }
       }
 
       const wasActive = get().activeProjectId === id;
@@ -132,6 +167,7 @@ export const useHubStore = create<HubStore>((set, get) => ({
           ? {
               activeWorkspace: 'hub' as const,
               activeProjectId: null,
+              pendingVideoEntryHint: null,
               autoSaveStatus: 'idle' as const,
             }
           : {}),

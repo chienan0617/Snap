@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { cutoutLibraryStore } from '../../../storage/cutoutLibraryStore';
 import { projectRepository } from '../../hub/storage/projectRepository';
+import { sharedBgmRepository } from '../../hub/storage/sharedBgmRepository';
+import type { SharedBgmRecord } from '../../hub/types/project.types';
 import { mediaStorage } from '../engine/mediaStorage';
 import { videoExportEngine, VideoExportEngine } from '../engine/videoExportEngine';
 import { useVideoStore } from '../store/useVideoStore';
@@ -36,6 +38,7 @@ function blobToDataUrl(blob: Blob): Promise<string> {
 export function useVideoMediaActions() {
   const [isImporting, setIsImporting] = useState(false);
   const [cutoutStickers, setCutoutStickers] = useState<VideoCutoutStickerItem[]>([]);
+  const [sharedBgmList, setSharedBgmList] = useState<SharedBgmRecord[]>([]);
   const abortControllerRef = useRef<AbortController | null>(null);
 
   const fetchCutoutStickers = useCallback(async (): Promise<VideoCutoutStickerItem[]> => {
@@ -65,11 +68,26 @@ export function useVideoMediaActions() {
     setCutoutStickers(items);
   }, [fetchCutoutStickers]);
 
+  const reloadSharedBgm = useCallback(async () => {
+    try {
+      const list = await sharedBgmRepository.list();
+      setSharedBgmList(list);
+    } catch {
+      setSharedBgmList([]);
+    }
+  }, []);
+
   useEffect(() => {
     let cancelled = false;
     void fetchCutoutStickers().then((items) => {
       if (!cancelled) setCutoutStickers(items);
     });
+    void sharedBgmRepository
+      .list()
+      .then((list) => {
+        if (!cancelled) setSharedBgmList(list);
+      })
+      .catch(() => undefined);
     return () => {
       cancelled = true;
     };
@@ -207,6 +225,38 @@ export function useVideoMediaActions() {
     }
   }, []);
 
+  const importSharedBgm = useCallback(
+    async (record: SharedBgmRecord) => {
+      const blob = await sharedBgmRepository.readBlob(record);
+      if (!blob) {
+        useVideoStore
+          .getState()
+          .showToast('找不到此共享配樂音檔，可能已被瀏覽器清除。', 'error');
+        return;
+      }
+      const ext = record.mimeType === 'audio/wav' ? 'wav' : 'mp3';
+      const file = new File([blob], `${record.title}.${ext}`, { type: record.mimeType });
+      await importAudioFile(file);
+    },
+    [importAudioFile],
+  );
+
+  const deleteSharedBgm = useCallback(async (id: string) => {
+    try {
+      await sharedBgmRepository.remove(id);
+      setSharedBgmList((prev) => prev.filter((item) => item.id !== id));
+      useVideoStore.getState().showToast('已從共享配樂庫移除');
+    } catch {
+      useVideoStore.getState().showToast('移除共享配樂失敗', 'error');
+    }
+  }, []);
+
+  const readSharedBgmBlobUrl = useCallback(async (record: SharedBgmRecord): Promise<string | null> => {
+    const blob = await sharedBgmRepository.readBlob(record);
+    if (!blob) return null;
+    return URL.createObjectURL(blob);
+  }, []);
+
   const startExport = useCallback(
     async (params: {
       resolution: ExportResolution;
@@ -316,7 +366,12 @@ export function useVideoMediaActions() {
   return {
     isImporting,
     cutoutStickers,
+    sharedBgmList,
     reloadCutoutStickers: loadCutoutStickers,
+    reloadSharedBgm,
+    importSharedBgm,
+    deleteSharedBgm,
+    readSharedBgmBlobUrl,
     loadOrInitVideoProject,
     readStickerImageFileAsDataUrl,
     importVideoFiles,

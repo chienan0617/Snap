@@ -26,6 +26,8 @@ import { VideoTopBar } from './VideoTopBar';
 
 interface VideoStudioPageProps {
   projectId: string;
+  initialToolHint?: 'bgm-shared' | null;
+  onConsumeToolHint?: () => void;
   onBackToHub: () => void;
 }
 
@@ -47,6 +49,8 @@ function useIsCompactVideoLayout(): boolean {
 
 export function VideoStudioPage({
   projectId,
+  initialToolHint = null,
+  onConsumeToolHint,
   onBackToHub,
 }: VideoStudioPageProps): JSX.Element {
   const isMobile = useIsCompactVideoLayout();
@@ -66,6 +70,10 @@ export function VideoStudioPage({
   const {
     isImporting,
     cutoutStickers,
+    sharedBgmList,
+    importSharedBgm,
+    deleteSharedBgm,
+    readSharedBgmBlobUrl,
     loadOrInitVideoProject,
     readStickerImageFileAsDataUrl,
     importVideoFiles,
@@ -275,6 +283,12 @@ export function VideoStudioPage({
             isMobile={false}
             isImporting={isImporting}
             cutoutStickers={cutoutStickers}
+            sharedBgmList={sharedBgmList}
+            initialToolHint={initialToolHint}
+            onConsumeToolHint={onConsumeToolHint}
+            onSelectSharedBgm={(rec) => void importSharedBgm(rec)}
+            onDeleteSharedBgm={(id) => void deleteSharedBgm(id)}
+            onReadSharedBgmUrl={readSharedBgmBlobUrl}
             onRequestImportVideo={() => videoInputRef.current?.click()}
             onRequestImportAudio={() => audioInputRef.current?.click()}
             onRequestImportStickerImage={() => stickerInputRef.current?.click()}
@@ -289,6 +303,12 @@ export function VideoStudioPage({
           isMobile={true}
           isImporting={isImporting}
           cutoutStickers={cutoutStickers}
+          sharedBgmList={sharedBgmList}
+          initialToolHint={initialToolHint}
+          onConsumeToolHint={onConsumeToolHint}
+          onSelectSharedBgm={(rec) => void importSharedBgm(rec)}
+          onDeleteSharedBgm={(id) => void deleteSharedBgm(id)}
+          onReadSharedBgmUrl={readSharedBgmBlobUrl}
           onRequestImportVideo={() => videoInputRef.current?.click()}
           onRequestImportAudio={() => audioInputRef.current?.click()}
           onRequestImportStickerImage={() => stickerInputRef.current?.click()}

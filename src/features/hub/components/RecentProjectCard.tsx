@@ -1,5 +1,5 @@
 import { useState, type JSX, type MouseEvent } from 'react';
-import { Film, Image, Trash2 } from 'lucide-react';
+import { AudioLines, Film, Image, Trash2 } from 'lucide-react';
 import type { StudioProjectMeta } from '../types/project.types';
 
 interface RecentProjectCardProps {
@@ -37,7 +37,8 @@ export function RecentProjectCard({
   const [confirmingDelete, setConfirmingDelete] = useState(false);
 
   const isVideo = project.kind === 'video';
-  const kindLabel = isVideo ? '影片' : '照片';
+  const isAudio = project.kind === 'audio';
+  const kindLabel = isVideo ? '影片' : isAudio ? '音訊' : '照片';
 
   const handleRequestDelete = (e: MouseEvent<HTMLButtonElement>) => {
     e.stopPropagation();
@@ -54,6 +55,26 @@ export function RecentProjectCard({
     setConfirmingDelete(false);
     onDelete();
   };
+
+  const renderKindIcon = (sizeClass: string) => {
+    if (isVideo) {
+      return <Film className={sizeClass} strokeWidth={1.75} aria-hidden="true" />;
+    }
+    if (isAudio) {
+      return <AudioLines className={sizeClass} strokeWidth={1.75} aria-hidden="true" />;
+    }
+    return <Image className={sizeClass} strokeWidth={1.75} aria-hidden="true" />;
+  };
+
+  const rightMetaLabel = isAudio
+    ? `${project.trackCount ?? 1} 軌`
+    : project.aspectRatio;
+
+  const deleteNote = isVideo
+    ? '本地影片素材將一併移除。'
+    : isAudio
+      ? '本地音訊素材將一併移除。'
+      : '';
 
   return (
     <article
@@ -75,29 +96,42 @@ export function RecentProjectCard({
               className="w-full h-full object-cover transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-[1.03]"
             />
           ) : (
-            <div className="w-full h-full flex flex-col items-center justify-center gap-2 text-[#A6ABB8]/70">
-              {isVideo ? (
-                <Film className="w-7 h-7" strokeWidth={1.5} aria-hidden="true" />
+            <div className="w-full h-full flex flex-col items-center justify-center gap-2 text-[#A6ABB8]/80 px-4">
+              {isAudio ? (
+                <>
+                  <div className="w-full max-w-[140px] flex items-center justify-center gap-1 h-10" aria-hidden="true">
+                    {[28, 62, 44, 88, 70, 96, 54, 78, 40, 84, 66, 36, 58, 30].map((h, i) => (
+                      <span
+                        key={i}
+                        style={{ height: `${h}%` }}
+                        className="flex-1 rounded-full bg-[#D4A373]/65"
+                      />
+                    ))}
+                  </div>
+                  <span className="font-numeric text-[11px] tracking-wide text-[#C5C9D4]">
+                    {rightMetaLabel}
+                  </span>
+                </>
               ) : (
-                <Image className="w-7 h-7" strokeWidth={1.5} aria-hidden="true" />
+                <>
+                  {renderKindIcon('w-7 h-7')}
+                  <span className="font-numeric text-[11px] tracking-wide">
+                    {project.aspectRatio}
+                  </span>
+                </>
               )}
-              <span className="font-numeric text-[11px] tracking-wide">{project.aspectRatio}</span>
             </div>
           )}
 
           {/* Top-left kind badge */}
-          <span className="absolute top-2.5 left-2.5 inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#0B0C10]/78 backdrop-blur-md border border-white/15 text-[11px] font-medium text-[#F4F5F7]">
-            {isVideo ? (
-              <Film className="w-3 h-3 text-[#C5C9D4]" strokeWidth={1.75} aria-hidden="true" />
-            ) : (
-              <Image className="w-3 h-3 text-[#C5C9D4]" strokeWidth={1.75} aria-hidden="true" />
-            )}
+          <span className="absolute top-2.5 left-2.5 inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#0B0C10]/82 backdrop-blur-md border border-white/15 text-[11px] font-medium text-[#F4F5F7]">
+            {renderKindIcon('w-3 h-3 text-[#C5C9D4]')}
             <span>{kindLabel}</span>
           </span>
 
-          {/* Bottom-right duration badge (strictly video only; photo durationMs is always null) */}
-          {isVideo && project.durationMs !== null && (
-            <span className="absolute bottom-2.5 right-2.5 px-2 py-0.5 rounded-md bg-[#0B0C10]/82 backdrop-blur-md border border-white/14 font-numeric text-[11px] font-medium text-[#F4F5F7]">
+          {/* Bottom-right duration badge (video & audio only; photo durationMs is always null) */}
+          {(isVideo || isAudio) && project.durationMs !== null && (
+            <span className="absolute bottom-2.5 right-2.5 px-2 py-0.5 rounded-md bg-[#0B0C10]/84 backdrop-blur-md border border-white/14 font-numeric text-[11px] font-medium text-[#F4F5F7]">
               {formatDurationMs(project.durationMs)}
             </span>
           )}
@@ -110,7 +144,7 @@ export function RecentProjectCard({
           <div className="mt-1 flex items-center justify-between gap-2 text-xs text-[#A6ABB8]">
             <span className="truncate">{formatRelativeTime(project.updatedAt)}</span>
             <span className="font-numeric shrink-0 text-[11px] text-[#C5C9D4]">
-              {project.aspectRatio}
+              {rightMetaLabel}
             </span>
           </div>
         </div>
@@ -136,7 +170,7 @@ export function RecentProjectCard({
         >
           <p className="text-xs font-medium text-[#F4F5F7] leading-relaxed">
             確定刪除「<span className="font-semibold">{project.title}</span>」？
-            {isVideo ? '本地影片素材將一併移除。' : ''}
+            {deleteNote}
           </p>
           <div className="flex items-center gap-2 w-full">
             <button

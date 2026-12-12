@@ -8,11 +8,12 @@ import type {
 } from '../types/project.types';
 
 export const PROJECTS_DB_NAME = 'ca_studio_projects_db';
-export const PROJECTS_DB_VERSION = 1;
+export const PROJECTS_DB_VERSION = 2;
 export const PROJECTS_STORE_NAME = 'projects';
 export const MEDIA_FALLBACK_STORE_NAME = 'media_blobs_fallback';
+export const SHARED_BGM_STORE_NAME = 'shared_bgm';
 
-const VALID_KINDS = new Set<ProjectKind>(['photo', 'video']);
+const VALID_KINDS = new Set<ProjectKind>(['photo', 'video', 'audio']);
 const VALID_RATIOS = new Set<HubAspectRatioId>(['9:16', '16:9', '4:5', '1:1', 'original']);
 
 export interface PhotoDraftsBridge {
@@ -59,6 +60,10 @@ export function openProjectsDatabase(): Promise<IDBDatabase | null> {
             keyPath: 'assetId',
           });
           mediaStore.createIndex('by_projectId', 'projectId', { unique: false });
+        }
+        if (!db.objectStoreNames.contains(SHARED_BGM_STORE_NAME)) {
+          const bgmStore = db.createObjectStore(SHARED_BGM_STORE_NAME, { keyPath: 'id' });
+          bgmStore.createIndex('by_createdAt', 'createdAt', { unique: false });
         }
       };
 
@@ -114,7 +119,7 @@ export function isValidProjectRecord(raw: unknown): raw is StudioProjectRecord {
 }
 
 function toMetaOnly(record: StudioProjectMeta): StudioProjectMeta {
-  return {
+  const base: StudioProjectMeta = {
     id: record.id,
     kind: record.kind,
     title: record.title.trim() || '未命名作品',
@@ -125,6 +130,15 @@ function toMetaOnly(record: StudioProjectMeta): StudioProjectMeta {
     updatedAt: record.updatedAt,
     schemaVersion: 1,
   };
+  if (
+    record.kind === 'audio' &&
+    typeof record.trackCount === 'number' &&
+    Number.isFinite(record.trackCount) &&
+    record.trackCount > 0
+  ) {
+    base.trackCount = Math.round(record.trackCount);
+  }
+  return base;
 }
 
 function mapPhotoDraftToMeta(draft: DraftMetadata): StudioProjectMeta | null {
