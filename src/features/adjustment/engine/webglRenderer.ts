@@ -332,6 +332,63 @@ export class WebGLAdjustmentRenderer {
     return { ok: true, value: undefined };
   }
 
+  /**
+   * Re-uploads a dynamic video/canvas frame onto the existing GPU context with zero
+   * WebGL2 context re-creation. Reallocates FBO/textures only when dimensions change.
+   */
+  updateSource(source: TexImageSource, width: number, height: number): Result<void> {
+    if (this.disposed || !this.gl || !this.canvas || !this.sourceTexture) {
+      return makeError('WEBGL_UNAVAILABLE', 'WebGL2 渲染器尚未初始化', true);
+    }
+    if (this.contextLost || this.gl.isContextLost()) {
+      this.contextLost = true;
+      return makeError('CONTEXT_LOST', 'WebGL2 渲染環境已遺失', true);
+    }
+    if (width <= 0 || height <= 0) {
+      return makeError('SOURCE_IMAGE_INVALID', '來源影像尺寸無效（寬或高為 0）', false);
+    }
+
+    const gl = this.gl;
+    const resized = width !== this.width || height !== this.height;
+
+    if (resized) {
+      this.width = width;
+      this.height = height;
+      this.canvas.width = width;
+      this.canvas.height = height;
+
+      if (this.pass1Texture) gl.deleteTexture(this.pass1Texture);
+      this.pass1Texture = createTexture2D(gl, width, height);
+      if (!this.pass1Texture || !this.pass1Fbo) {
+        return makeError('WEBGL_UNAVAILABLE', '重建 GPU Framebuffer 紋理失敗', true);
+      }
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this.pass1Fbo);
+      gl.framebufferTexture2D(
+        gl.FRAMEBUFFER,
+        gl.COLOR_ATTACHMENT0,
+        gl.TEXTURE_2D,
+        this.pass1Texture,
+        0,
+      );
+      const status = gl.checkFramebufferStatus(gl.FRAMEBUFFER);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      if (status !== gl.FRAMEBUFFER_COMPLETE) {
+        return makeError('WEBGL_UNAVAILABLE', 'WebGL2 Framebuffer 尺寸調整失敗', true);
+      }
+    }
+
+    try {
+      gl.bindTexture(gl.TEXTURE_2D, this.sourceTexture);
+      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 1);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
+      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 0);
+      gl.bindTexture(gl.TEXTURE_2D, null);
+      return { ok: true, value: undefined };
+    } catch {
+      return makeError('SOURCE_IMAGE_INVALID', '更新影片幀紋理至 GPU 失敗', true);
+    }
+  }
+
   private bindPass2Uniforms(
     gl: WebGL2RenderingContext,
     u2: Pass2Uniforms,

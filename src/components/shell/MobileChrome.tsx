@@ -114,17 +114,18 @@ export function MobileChrome({
               )}
             </div>
 
+            <button
+              type="button"
+              onClick={() => void onGoHome()}
+              aria-label={COPY.brand.goHome}
+              title={COPY.brand.goHome}
+              className="w-9 h-9 rounded-xl flex items-center justify-center text-[#F4F5F7] hover:bg-white/10 active:bg-white/15 active:scale-95 transition-all cursor-pointer shrink-0"
+            >
+              <Home className="w-[18px] h-[18px]" strokeWidth={1.8} aria-hidden="true" />
+            </button>
+
             {hasCanvas ? (
               <>
-                <button
-                  type="button"
-                  onClick={() => void onGoHome()}
-                  aria-label={COPY.brand.goHome}
-                  title={COPY.brand.goHome}
-                  className="w-9 h-9 rounded-xl flex items-center justify-center text-[#F4F5F7] hover:bg-white/10 active:bg-white/15 active:scale-95 transition-all cursor-pointer shrink-0"
-                >
-                  <Home className="w-[18px] h-[18px]" strokeWidth={1.8} aria-hidden="true" />
-                </button>
                 <span className="w-px h-4 bg-white/15 mx-0.5 shrink-0" aria-hidden="true" />
                 <button
                   type="button"

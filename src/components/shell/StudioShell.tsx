@@ -28,7 +28,17 @@ import { DesktopToolRail } from './DesktopToolRail';
 import { DesktopTopBar } from './DesktopTopBar';
 import { MobileChrome } from './MobileChrome';
 
-export function StudioShell() {
+export interface StudioShellProps {
+  initialDraftId?: string | null;
+  startFresh?: boolean;
+  onBackToHub?: () => void;
+}
+
+export function StudioShell({
+  initialDraftId = null,
+  startFresh = false,
+  onBackToHub,
+}: StudioShellProps = {}) {
   const isMobile = useIsMobile();
   const hasCanvas = useEditorStore((s) => s.doc.hasCanvas);
   const hasPhoto = useEditorStore((s) => Boolean(s.doc.photoSrc));
@@ -61,7 +71,11 @@ export function StudioShell() {
     return thumbnailCaptureRef.current ? thumbnailCaptureRef.current() : null;
   }, []);
 
-  const { saveCurrentNow, saveCurrentSilent } = useAutoSaveDrafts({ captureThumbnail });
+  const { saveCurrentNow, saveCurrentSilent } = useAutoSaveDrafts({
+    captureThumbnail,
+    initialDraftId,
+    startFresh,
+  });
   const { saveCutoutToLibrary, removeCutoutFromLibrary } = useCutoutLibrary();
 
   const buildSavedCutoutRecord = useCallback((result: StickerResult): SavedCutoutRecord => {
@@ -199,12 +213,18 @@ export function StudioShell() {
 
   const handleGoHome = useCallback(async () => {
     const state = useEditorStore.getState();
-    if (!state.doc.hasCanvas) return;
-    await saveCurrentSilent();
+    if (state.doc.hasCanvas) {
+      await saveCurrentSilent();
+    }
     await idbStorageAdapter.setActiveDraftId(null);
+    if (onBackToHub) {
+      onBackToHub();
+      return;
+    }
+    if (!state.doc.hasCanvas) return;
     createNewEmptyStudio();
     showToast(COPY.toasts.returnedHome);
-  }, [createNewEmptyStudio, saveCurrentSilent, showToast]);
+  }, [createNewEmptyStudio, onBackToHub, saveCurrentSilent, showToast]);
 
   const handlePhotoFile = useCallback(
     async (file: File) => {

@@ -42,19 +42,17 @@ export function DesktopTopBar({ onGoHome, onSaveNow }: DesktopTopBarProps) {
 
   return (
     <header className="h-14 px-4 flex items-center justify-between gap-4 border-b border-white/10 glass-chrome z-20 shrink-0">
-      {/* Left: Home icon button (when editing) + Brand identity */}
+      {/* Left: Persistent Home icon button (returns to Studio Hub) + Brand identity */}
       <div className="flex items-center gap-2.5 min-w-0">
-        {hasCanvas && (
-          <button
-            type="button"
-            onClick={() => void onGoHome()}
-            title={COPY.brand.goHome}
-            aria-label={COPY.brand.goHome}
-            className="w-9 h-9 rounded-xl glass-capsule flex items-center justify-center text-[#F4F5F7] shrink-0 cursor-pointer"
-          >
-            <Home className="w-4 h-4" strokeWidth={1.8} aria-hidden="true" />
-          </button>
-        )}
+        <button
+          type="button"
+          onClick={() => void onGoHome()}
+          title={COPY.brand.goHome}
+          aria-label={COPY.brand.goHome}
+          className="w-9 h-9 rounded-xl glass-capsule flex items-center justify-center text-[#F4F5F7] shrink-0 cursor-pointer"
+        >
+          <Home className="w-4 h-4" strokeWidth={1.8} aria-hidden="true" />
+        </button>
         <div className="flex items-center gap-2.5 min-w-0">
           <div
             {...logoLongPress}

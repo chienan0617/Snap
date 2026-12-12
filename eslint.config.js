@@ -9,6 +9,8 @@ export default tseslint.config(
     files: [
       'src/addons/sticker-cutout/**/*.{ts,tsx}',
       'src/features/adjustment/**/*.{ts,tsx}',
+      'src/features/hub/**/*.{ts,tsx}',
+      'src/features/video/**/*.{ts,tsx}',
     ],
     languageOptions: {
       ecmaVersion: 2022,

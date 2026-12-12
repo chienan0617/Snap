@@ -154,6 +154,54 @@ export class Canvas2DAdjustmentFallback {
     return { ok: true, value: undefined };
   }
 
+  updateSource(source: CanvasImageSource, width: number, height: number): Result<void> {
+    if (!this.canvas || !this.ctx) {
+      return {
+        ok: false,
+        error: {
+          code: 'SOURCE_IMAGE_INVALID',
+          message: 'Canvas 2D 降級渲染器尚未初始化',
+          recoverable: false,
+        },
+      };
+    }
+    if (width <= 0 || height <= 0) {
+      return {
+        ok: false,
+        error: {
+          code: 'SOURCE_IMAGE_INVALID',
+          message: '來源影像尺寸無效（寬或高為 0）',
+          recoverable: false,
+        },
+      };
+    }
+
+    if (width !== this.width || height !== this.height) {
+      this.width = width;
+      this.height = height;
+      this.canvas.width = width;
+      this.canvas.height = height;
+      this.workImageData = this.ctx.createImageData(width, height);
+    }
+
+    try {
+      this.ctx.clearRect(0, 0, width, height);
+      this.ctx.drawImage(source, 0, 0, width, height);
+      const original = this.ctx.getImageData(0, 0, width, height);
+      this.sourcePixels = new Uint8ClampedArray(original.data);
+      return { ok: true, value: undefined };
+    } catch {
+      return {
+        ok: false,
+        error: {
+          code: 'SOURCE_IMAGE_INVALID',
+          message: '更新來源影像像素失敗',
+          recoverable: true,
+        },
+      };
+    }
+  }
+
   render(
     params: AdjustmentParams,
     styleFilter: StyleFilterPassParams | null = null,

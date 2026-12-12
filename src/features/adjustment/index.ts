@@ -10,6 +10,7 @@ export {
 } from './constants/adjustmentParams';
 export {
   AdjustmentPipeline,
+  PersistentAdjustmentGrader,
   renderAdjustedCanvasOffscreen,
   type OffscreenRenderOptions,
 } from './engine/adjustmentPipeline';

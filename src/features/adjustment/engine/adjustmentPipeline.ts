@@ -373,3 +373,120 @@ export class AdjustmentPipeline {
     }
   }
 }
+
+/**
+ * Persistent single-context frame grader for real-time video playback & multi-thousand-frame
+ * WebCodecs export. Reuses one WebGL2 context across frames (with automatic Canvas 2D fallback)
+ * so GPU resources never accumulate or leak.
+ */
+export class PersistentAdjustmentGrader {
+  private outputCanvas: HTMLCanvasElement | null = null;
+  private webglRenderer: WebGLAdjustmentRenderer | null = null;
+  private canvas2dRenderer: Canvas2DAdjustmentFallback | null = null;
+  private initialized = false;
+  private webglAllowed = true;
+  private disposed = false;
+
+  gradeFrame(
+    source: TexImageSource & CanvasImageSource,
+    width: number,
+    height: number,
+    params: AdjustmentParams,
+    styleFilter: StyleFilterPassParams | null = null,
+  ): Result<HTMLCanvasElement> {
+    if (this.disposed) {
+      return {
+        ok: false,
+        error: {
+          code: 'WEBGL_UNAVAILABLE',
+          message: '影片調色管線已釋放',
+          recoverable: false,
+        },
+      };
+    }
+    if (width <= 0 || height <= 0 || typeof document === 'undefined') {
+      return {
+        ok: false,
+        error: {
+          code: 'SOURCE_IMAGE_INVALID',
+          message: '影片幀尺寸無效',
+          recoverable: false,
+        },
+      };
+    }
+
+    if (!this.outputCanvas) {
+      this.outputCanvas = document.createElement('canvas');
+    }
+
+    // 1. Try persistent WebGL2 path first
+    if (this.webglAllowed) {
+      if (!this.initialized && WebGLAdjustmentRenderer.isSupported()) {
+        const glRenderer = new WebGLAdjustmentRenderer();
+        glRenderer.setContextLostHandler(() => {
+          this.webglAllowed = false;
+        });
+        const initRes = glRenderer.init(this.outputCanvas, source, width, height);
+        if (initRes.ok) {
+          this.webglRenderer = glRenderer;
+          this.initialized = true;
+          const renderRes = glRenderer.render(params, styleFilter);
+          if (renderRes.ok) {
+            return { ok: true, value: this.outputCanvas };
+          }
+        }
+        glRenderer.dispose();
+        this.webglRenderer = null;
+        this.webglAllowed = false;
+        this.outputCanvas = document.createElement('canvas');
+      } else if (this.webglRenderer) {
+        const updateRes = this.webglRenderer.updateSource(source, width, height);
+        if (updateRes.ok) {
+          const renderRes = this.webglRenderer.render(params, styleFilter);
+          if (renderRes.ok) {
+            return { ok: true, value: this.outputCanvas };
+          }
+        }
+        // Context lost or GPU failure -> degrade smoothly to Canvas 2D
+        this.webglRenderer.dispose();
+        this.webglRenderer = null;
+        this.webglAllowed = false;
+        this.initialized = false;
+        this.outputCanvas = document.createElement('canvas');
+      }
+    }
+
+    // 2. Persistent Canvas 2D fallback
+    if (!this.canvas2dRenderer) {
+      const fb = new Canvas2DAdjustmentFallback();
+      const initRes = fb.init(this.outputCanvas, source, width, height);
+      if (!initRes.ok) {
+        fb.dispose();
+        return initRes;
+      }
+      this.canvas2dRenderer = fb;
+      this.initialized = true;
+    } else {
+      const updateRes = this.canvas2dRenderer.updateSource(source, width, height);
+      if (!updateRes.ok) return updateRes;
+    }
+
+    const renderRes = this.canvas2dRenderer.render(params, styleFilter);
+    if (!renderRes.ok) return renderRes;
+    return { ok: true, value: this.outputCanvas };
+  }
+
+  dispose(): void {
+    this.disposed = true;
+    this.initialized = false;
+    if (this.webglRenderer) {
+      this.webglRenderer.dispose();
+      this.webglRenderer = null;
+    }
+    if (this.canvas2dRenderer) {
+      this.canvas2dRenderer.dispose();
+      this.canvas2dRenderer = null;
+    }
+    this.outputCanvas = null;
+  }
+}

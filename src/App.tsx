@@ -1,7 +1,7 @@
-import { StudioShell } from './components/shell/StudioShell';
+import { WorkspaceShell } from './features/hub';
 
 export function App() {
-  return <StudioShell />;
+  return <WorkspaceShell />;
 }
 
 export default App;

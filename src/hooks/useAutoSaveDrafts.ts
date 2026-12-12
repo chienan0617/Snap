@@ -5,9 +5,17 @@ import { createDraftId, INITIAL_DOCUMENT, useEditorStore } from '../store/useEdi
 
 interface UseAutoSaveDraftsOptions {
   captureThumbnail: () => string | null;
+  /** When opening a specific photo draft from Studio Hub */
+  initialDraftId?: string | null;
+  /** When entering Photo Studio for a brand-new canvas from Studio Hub */
+  startFresh?: boolean;
 }
 
-export function useAutoSaveDrafts({ captureThumbnail }: UseAutoSaveDraftsOptions) {
+export function useAutoSaveDrafts({
+  captureThumbnail,
+  initialDraftId,
+  startFresh = false,
+}: UseAutoSaveDraftsOptions) {
   const doc = useEditorStore((s) => s.doc);
   const activeDraftId = useEditorStore((s) => s.activeDraftId);
   const activeDraftTitle = useEditorStore((s) => s.activeDraftTitle);
@@ -15,14 +23,16 @@ export function useAutoSaveDrafts({ captureThumbnail }: UseAutoSaveDraftsOptions
   const setActiveDraftMeta = useEditorStore((s) => s.setActiveDraftMeta);
   const setAutoSaveStatus = useEditorStore((s) => s.setAutoSaveStatus);
   const loadDraftDocument = useEditorStore((s) => s.loadDraftDocument);
+  const createNewEmptyStudio = useEditorStore((s) => s.createNewEmptyStudio);
   const showToast = useEditorStore((s) => s.showToast);
 
   const hydratedRef = useRef(false);
   const createdAtMapRef = useRef<Map<string, number>>(new Map());
 
-  // 1. Hydrate drafts list & restore last active session on initial load
+  // 1. Hydrate drafts list & restore target draft (or start fresh when requested by Studio Hub)
   useEffect(() => {
     let cancelled = false;
+    hydratedRef.current = false;
 
     const init = async () => {
       try {
@@ -32,6 +42,27 @@ export function useAutoSaveDrafts({ captureThumbnail }: UseAutoSaveDraftsOptions
           createdAtMapRef.current.set(item.id, item.createdAt);
         }
         setDraftsList(list);
+
+        if (initialDraftId) {
+          const stored = await idbStorageAdapter.getDraft(initialDraftId);
+          if (!cancelled && stored && stored.document?.hasCanvas) {
+            const normalized = normalizeLoadedDocument(stored.document, INITIAL_DOCUMENT);
+            await idbStorageAdapter.setActiveDraftId(stored.id);
+            loadDraftDocument(stored.id, stored.title, normalized);
+            showToast(COPY.toasts.draftLoaded, 'success');
+          } else if (!cancelled) {
+            createNewEmptyStudio();
+          }
+          return;
+        }
+
+        if (startFresh) {
+          await idbStorageAdapter.setActiveDraftId(null);
+          if (!cancelled) {
+            createNewEmptyStudio();
+          }
+          return;
+        }
 
         const activeId = await idbStorageAdapter.getActiveDraftId();
         if (!cancelled && activeId) {
@@ -51,7 +82,7 @@ export function useAutoSaveDrafts({ captureThumbnail }: UseAutoSaveDraftsOptions
     return () => {
       cancelled = true;
     };
-  }, [loadDraftDocument, setDraftsList, showToast]);
+  }, [createNewEmptyStudio, initialDraftId, loadDraftDocument, setDraftsList, showToast, startFresh]);
 
   const persistCurrent = useCallback(
     async (notifyUser = false) => {

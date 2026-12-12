@@ -9,13 +9,14 @@
     "preview": "vite preview",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "lint": "eslint src/addons/sticker-cutout src/features/adjustment"
+    "lint": "eslint src/addons/sticker-cutout src/features/adjustment src/features/hub src/features/video"
   },
   "dependencies": {
     "@huggingface/transformers": "^4.3.2",
     "fabric": "^7.0.0",
     "idb-keyval": "^6.3.0",
     "lucide-react": "^0.511.0",
+    "mp4-muxer": "^5.2.2",
     "node-vibrant": "^4.0.3",
     "perfect-freehand": "^1.2.3",
     "react": "^19.1.0",
