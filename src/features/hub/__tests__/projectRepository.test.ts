@@ -17,6 +17,7 @@ function makeRecord(overrides: Partial<StudioProjectRecord> = {}): StudioProject
     durationMs: overrides.durationMs !== undefined ? overrides.durationMs : 12_500,
     aspectRatio: overrides.aspectRatio ?? '9:16',
     ...(overrides.trackCount !== undefined ? { trackCount: overrides.trackCount } : {}),
+    ...(overrides.slideCount !== undefined ? { slideCount: overrides.slideCount } : {}),
     createdAt: overrides.createdAt ?? now - 10_000,
     updatedAt: overrides.updatedAt ?? now,
     schemaVersion: 1,
@@ -111,6 +112,27 @@ describe('projectRepository', () => {
     expect(list[0].kind).toBe('audio');
     expect(list[0].durationMs).toBe(125_000);
     expect(list[0].trackCount).toBe(4);
+  });
+
+  it('preserves slides project records with slideCount, 4:3 ratio, and null durationMs', async () => {
+    const repo = createProjectRepository({ photoDraftsBridge: null, forceMemory: true });
+    await repo.upsert(
+      makeRecord({
+        id: 'sld_1',
+        kind: 'slides',
+        title: '年度產品簡報',
+        durationMs: 9999,
+        aspectRatio: '4:3',
+        slideCount: 8,
+      }),
+    );
+
+    const list = await repo.listRecent();
+    expect(list).toHaveLength(1);
+    expect(list[0].kind).toBe('slides');
+    expect(list[0].aspectRatio).toBe('4:3');
+    expect(list[0].durationMs).toBeNull();
+    expect(list[0].slideCount).toBe(8);
   });
 
   it('rejects malformed project metadata safely', () => {

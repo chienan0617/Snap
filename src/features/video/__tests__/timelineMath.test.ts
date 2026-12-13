@@ -2,15 +2,25 @@ import { describe, expect, it } from 'vitest';
 import { MAX_PROJECT_DURATION_MS } from '../constants/videoConfig';
 import type { TimelineOverlayItem, VideoClip } from '../types/video.types';
 import {
+  computeAnchoredScrollLeft,
+  computeAudioFadeGain,
+  computeFitTimelineZoomPxPerSec,
+  computeOverlayAnimationState,
   computeTotalDurationMs,
+  computeWheelZoomPxPerSec,
+  duplicateClipInList,
+  findNearestSnapTimeMs,
   formatTimecodeMs,
   getActiveClipAtTime,
   getActiveOverlaysAtTime,
+  getActiveTransitionAtTime,
   getClipEffectiveDurationMs,
   recalculateClipOffsets,
   reorderClips,
+  sanitizeClipTransform,
   splitClipAtTime,
   trimClip,
+  trimClipToPlayhead,
   validateTimelineDuration,
 } from '../engine/timelineMath';
 
@@ -29,6 +39,8 @@ function makeClip(overrides: Partial<VideoClip> = {}): VideoClip {
     volume: overrides.volume ?? 1,
     muted: overrides.muted ?? false,
     thumbnails: overrides.thumbnails ?? ['t1', 't2', 't3', 't4'],
+    ...(overrides.transitionOut ? { transitionOut: overrides.transitionOut } : {}),
+    ...(overrides.transform ? { transform: overrides.transform } : {}),
   };
 }
 
@@ -160,5 +172,86 @@ describe('timelineMath', () => {
     expect(formatTimecodeMs(0)).toBe('00:00');
     expect(formatTimecodeMs(65_430)).toBe('01:05');
     expect(formatTimecodeMs(65_430, true)).toBe('01:05.4');
+  });
+
+  it('computes exponential wheel zoom and cursor-anchored scrollLeft accurately', () => {
+    const zoomedIn = computeWheelZoomPxPerSec(64, -120);
+    const zoomedOut = computeWheelZoomPxPerSec(64, 120);
+    expect(zoomedIn).toBeGreaterThan(64);
+    expect(zoomedOut).toBeLessThan(64);
+    expect(computeWheelZoomPxPerSec(400, -500)).toBe(400);
+    expect(computeWheelZoomPxPerSec(10, 500)).toBe(10);
+
+    // At 64px/s with scrollLeft=100 and cursor at offset 220px -> time under cursor is 320/64 = 5.0s
+    // At 128px/s, 5.0s is at 640px -> new scrollLeft must be 640 - 220 = 420px
+    expect(computeAnchoredScrollLeft(64, 128, 100, 220)).toBe(420);
+
+    // Fit 10s timeline into 664px viewport with 64px right padding -> 600 / 10 = 60px/s
+    expect(computeFitTimelineZoomPxPerSec(10_000, 664, 64)).toBe(60);
+  });
+
+  it('snaps magnetically to nearest target within threshold', () => {
+    const snap = findNearestSnapTimeMs(4940, [0, 5000, 10000], 100);
+    expect(snap.timeMs).toBe(5000);
+    expect(snap.snappedToMs).toBe(5000);
+
+    const noSnap = findNearestSnapTimeMs(4500, [0, 5000, 10000], 100);
+    expect(noSnap.timeMs).toBe(4500);
+    expect(noSnap.snappedToMs).toBeNull();
+  });
+
+  it('resolves active transitions, audio fade ramps, overlay animations, duplicate & quick trim', () => {
+    const c1 = makeClip({
+      id: 'c1',
+      trimEndMs: 4000,
+      transitionOut: { type: 'crossfade', durationMs: 600 },
+    });
+    const c2 = makeClip({ id: 'c2', trimEndMs: 4000 });
+    const arranged = recalculateClipOffsets([c1, c2]);
+
+    // Cut is at 4000ms, transition window is [3700, 4300]
+    expect(getActiveTransitionAtTime(arranged, 3500)).toBeNull();
+    const mid = getActiveTransitionAtTime(arranged, 4000);
+    expect(mid).not.toBeNull();
+    expect(mid?.transition.type).toBe('crossfade');
+    expect(mid?.progress).toBeCloseTo(0.5, 2);
+
+    // Audio fade gain envelope
+    expect(computeAudioFadeGain(0, 4000, 1000, 1000)).toBe(0);
+    expect(computeAudioFadeGain(500, 4000, 1000, 1000)).toBeCloseTo(0.5, 2);
+    expect(computeAudioFadeGain(2000, 4000, 1000, 1000)).toBe(1);
+    expect(computeAudioFadeGain(3500, 4000, 1000, 1000)).toBeCloseTo(0.5, 2);
+
+    // Overlay animations
+    const fadeStart = computeOverlayAnimationState(
+      { startMs: 1000, endMs: 4000, enterAnimation: 'fade', exitAnimation: 'fade' },
+      1000,
+    );
+    expect(fadeStart.opacityMultiplier).toBe(0);
+    const typewriterMid = computeOverlayAnimationState(
+      { startMs: 0, endMs: 4000, enterAnimation: 'typewriter', exitAnimation: 'none' },
+      450,
+    );
+    expect(typewriterMid.visibleCharRatio).toBeCloseTo(0.5, 2);
+
+    // Clip transform sanitization
+    const tf = sanitizeClipTransform({ fitMode: 'cover', rotationDeg: 270, flipH: true, scale: 9 });
+    expect(tf.fitMode).toBe('cover');
+    expect(tf.rotationDeg).toBe(270);
+    expect(tf.flipH).toBe(true);
+    expect(tf.scale).toBe(2.5);
+
+    // Duplicate & trim to playhead
+    const dup = duplicateClipInList(arranged, 'c1', () => 'c1-copy');
+    expect(dup.ok).toBe(true);
+    if (dup.ok) {
+      expect(dup.value.clips.map((c) => c.id)).toEqual(['c1', 'c1-copy', 'c2']);
+    }
+
+    const trimmedStart = trimClipToPlayhead(arranged, 'c1', 1500, 'start');
+    expect(trimmedStart.ok).toBe(true);
+    if (trimmedStart.ok) {
+      expect(trimmedStart.value[0].trimStartMs).toBe(1500);
+    }
   });
 });

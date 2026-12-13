@@ -553,39 +553,40 @@ export function AudioInspectorDock({
   };
 
   return (
-    <>
+    <div className="shrink-0 flex flex-col bg-[#111319] z-20">
       {mobileSheetOpen && (
-        <div className="fixed inset-x-0 bottom-[66px] z-40 px-2 animate-sheet-up">
-          <div className="rounded-3xl glass-sheet max-h-[54dvh] flex flex-col overflow-hidden">
-            <div className="px-4 py-2.5 border-b border-white/10 flex items-center justify-between shrink-0">
-              <span className="text-xs font-semibold text-[#F4F5F7]">
-                {mobileActiveTab === 'clip'
-                  ? '片段變速與修剪'
-                  : mobileActiveTab === 'fade'
-                    ? '淡入與淡出'
-                    : '音軌混音與 3 段 EQ'}
-              </span>
-              <button
-                type="button"
-                onClick={() => onChangeMobileSheet(false)}
-                aria-label="關閉細調抽屜"
-                className="w-8 h-8 rounded-full glass-capsule flex items-center justify-center text-[#C5C9D4] cursor-pointer"
-              >
-                <X className="w-4 h-4" aria-hidden="true" />
-              </button>
-            </div>
-            <div className="flex-1 overflow-y-auto studio-scroll p-4">
-              {mobileActiveTab === 'clip' && renderClipSpeedAndActions()}
-              {mobileActiveTab === 'fade' && renderClipFadeControls()}
-              {mobileActiveTab === 'mixer' && renderTrackMixerAndEq()}
-            </div>
+        <section
+          aria-label="行動版音訊細調面板"
+          className="relative shrink-0 rounded-t-[20px] glass-sheet max-h-[40dvh] flex flex-col overflow-hidden animate-sheet-up"
+        >
+          <div className="px-4 py-2.5 border-b border-white/10 flex items-center justify-between shrink-0">
+            <span className="text-xs font-semibold text-[#F4F5F7]">
+              {mobileActiveTab === 'clip'
+                ? '片段變速與修剪'
+                : mobileActiveTab === 'fade'
+                  ? '淡入與淡出'
+                  : '音軌混音與 3 段 EQ'}
+            </span>
+            <button
+              type="button"
+              onClick={() => onChangeMobileSheet(false)}
+              aria-label="關閉細調抽屜"
+              className="w-8 h-8 rounded-full glass-capsule flex items-center justify-center text-[#C5C9D4] cursor-pointer"
+            >
+              <X className="w-4 h-4" aria-hidden="true" />
+            </button>
           </div>
-        </div>
+          <div className="flex-1 min-h-0 overflow-y-auto studio-scroll p-4">
+            {mobileActiveTab === 'clip' && renderClipSpeedAndActions()}
+            {mobileActiveTab === 'fade' && renderClipFadeControls()}
+            {mobileActiveTab === 'mixer' && renderTrackMixerAndEq()}
+          </div>
+        </section>
       )}
 
       <nav
         aria-label="行動版音訊工具列"
-        className="shrink-0 border-t border-white/10 bg-[#111319] px-2 pt-1.5 safe-bottom z-30"
+        className="shrink-0 border-t border-white/10 bg-[#111319] px-2 pt-1.5 safe-bottom"
       >
         <div className="flex items-center justify-around gap-1">
           <button
@@ -623,6 +624,6 @@ export function AudioInspectorDock({
           })}
         </div>
       </nav>
-    </>
+    </div>
   );
 }

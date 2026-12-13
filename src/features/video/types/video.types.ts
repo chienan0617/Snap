@@ -1,18 +1,61 @@
+import type { StickerKind, StickerTheme } from '../../../types/editor';
 import type { AdjustmentParams } from '../../adjustment';
 
 export type AspectRatioId = '9:16' | '16:9' | '4:5' | '1:1';
 export type ExportResolution = '720p' | '1080p';
 export type ExportFps = 30 | 60;
 export type VideoTextStyleVariant = 'plain' | 'solid' | 'glass' | 'neon';
+export type VideoTextAlign = 'left' | 'center' | 'right';
+export type OverlayAnimationType = 'none' | 'fade' | 'slide-up' | 'pop' | 'typewriter';
+export type VideoFitMode = 'contain' | 'cover';
+
+export type VideoToolTab =
+  | 'edit'
+  | 'music'
+  | 'text'
+  | 'effects'
+  | 'pip'
+  | 'subtitles'
+  | 'filter'
+  | 'adjust'
+  | 'sticker';
 
 export type Result<T, E = VideoError> =
   | { ok: true; value: T }
   | { ok: false; error: E };
 
-// Reserved extension hooks for Phase B/C (Multi-track PIP, Transitions, Keyframes)
+export type TransitionType =
+  | 'none'
+  | 'crossfade'
+  | 'fade-black'
+  | 'slide-left'
+  | 'slide-right'
+  | 'zoom-in'
+  | 'wipe-left';
+
 export interface TransitionSpec {
-  type: 'none' | 'crossfade' | 'slide-left' | 'slide-right';
+  type: TransitionType;
   durationMs: number;
+}
+
+export interface ClipTransform {
+  fitMode: VideoFitMode;
+  /** Quarter-turn rotation in degrees (0 | 90 | 180 | 270) */
+  rotationDeg: number;
+  flipH: boolean;
+  flipV: boolean;
+  /** Zoom scale multiplier in [1, 2.5], default 1 */
+  scale: number;
+  /** Normalized pan offset X in [-0.5, 0.5] */
+  offsetX: number;
+  /** Normalized pan offset Y in [-0.5, 0.5] */
+  offsetY: number;
+}
+
+export interface TimelineMarker {
+  id: string;
+  timeMs: number;
+  label: string;
 }
 
 export interface KeyframePoint {
@@ -24,6 +67,29 @@ export interface KeyframePoint {
 export interface KeyframeTrack {
   property: 'x' | 'y' | 'scale' | 'rotation' | 'opacity' | 'speed';
   points: KeyframePoint[];
+}
+
+export interface SpeedCurvePoint {
+  id: string;
+  /** Normalized source position within clip [trimStartMs, trimEndMs], in [0, 1] */
+  position: number;
+  /** Instantaneous playback speed multiplier in [0.25, 4.0] */
+  speed: number;
+}
+
+export type SpeedCurvePresetId =
+  | 'custom'
+  | 'montage'
+  | 'hero'
+  | 'bullet'
+  | 'jump-in'
+  | 'ease-out';
+
+export interface SpeedCurveConfig {
+  enabled: boolean;
+  presetId: SpeedCurvePresetId;
+  /** Ordered control points anchored at 0 and 1 (min 2, max 12 points) */
+  points: SpeedCurvePoint[];
 }
 
 export interface VideoClip {
@@ -39,11 +105,17 @@ export interface VideoClip {
   trimEndMs: number;
   /** Derived sequentially via recalculateClipOffsets() (ms) */
   timelineStartMs: number;
-  /** Playback speed multiplier in [0.25, 4.0], default 1.0 */
+  /** Constant playback speed multiplier in [0.25, 4.0], default 1.0 */
   speed: number;
+  /** Optional variable speed ramp curve (overrides constant speed when enabled) */
+  speedCurve?: SpeedCurveConfig;
   /** Audio volume gain in [0, 2.0], default 1.0 */
   volume: number;
   muted: boolean;
+  fadeInMs?: number;
+  fadeOutMs?: number;
+  /** Spatial framing / rotation / mirror / zoom transform */
+  transform?: ClipTransform;
   /** Lightweight preview JPEG data URLs */
   thumbnails: string[];
   transitionOut?: TransitionSpec;
@@ -76,6 +148,9 @@ export interface TextOverlayPayload {
   color: string;
   bgColor: string | null;
   styleVariant: VideoTextStyleVariant;
+  align?: VideoTextAlign;
+  letterSpacing?: number;
+  lineHeight?: number;
 }
 
 export interface StickerOverlayPayload {
@@ -84,9 +159,21 @@ export interface StickerOverlayPayload {
   label?: string;
 }
 
+export interface WidgetStickerOverlayPayload {
+  type: 'widget-sticker';
+  kind: StickerKind;
+  theme: StickerTheme;
+  title: string;
+  subtitle: string;
+  optionB: string;
+  progress: number;
+  accentColor: string;
+  coverImageSrc: string | null;
+}
+
 export interface TimelineOverlayItem {
   id: string;
-  kind: 'text' | 'sticker';
+  kind: 'text' | 'sticker' | 'widget-sticker';
   startMs: number;
   endMs: number;
   /** Normalized [0, 1] canvas center X */
@@ -98,18 +185,105 @@ export interface TimelineOverlayItem {
   rotationDeg: number;
   /** Opacity in [0, 1] */
   opacity: number;
-  payload: TextOverlayPayload | StickerOverlayPayload;
+  enterAnimation?: OverlayAnimationType;
+  exitAnimation?: 'none' | 'fade';
+  payload: TextOverlayPayload | StickerOverlayPayload | WidgetStickerOverlayPayload;
   keyframes?: KeyframeTrack[];
 }
 
-export interface PipClipReserved {
+export type PipMediaKind = 'video' | 'image';
+export type PipMaskShape = 'none' | 'rounded' | 'circle' | 'pill' | 'split-left' | 'split-right';
+export type PipBlendMode = 'source-over' | 'screen' | 'multiply' | 'overlay' | 'lighten';
+
+export interface PipOverlayClip {
   id: string;
   mediaAssetId: string;
+  mediaKind: PipMediaKind;
+  fileName: string;
+  sourceWidth: number;
+  sourceHeight: number;
+  /** Original video duration in ms (0 for still images) */
+  sourceDurationMs: number;
+  /** Source offset in ms for video overlays */
+  trimStartMs: number;
   startMs: number;
   endMs: number;
+  /** Normalized [0, 1] canvas center X */
   x: number;
+  /** Normalized [0, 1] canvas center Y */
   y: number;
+  /** Scale multiplier relative to stage width in [0.1, 2.5], default 0.45 */
   scale: number;
+  rotationDeg: number;
+  /** Opacity in [0, 1], default 1 */
+  opacity: number;
+  maskShape: PipMaskShape;
+  blendMode: PipBlendMode;
+  /** Audio volume gain in [0, 2.0] (video PiP only) */
+  volume: number;
+  muted: boolean;
+  borderEnabled: boolean;
+  shadowEnabled: boolean;
+  thumbnailUrl?: string;
+}
+
+/** Backwards-compatible public alias for PiP overlay clips */
+export type PipClipReserved = PipOverlayClip;
+
+export type VideoEffectCategory = 'motion' | 'retro' | 'optical';
+export type VideoEffectId =
+  | 'shake'
+  | 'zoom-pulse'
+  | 'flash'
+  | 'vhs'
+  | 'film-burn'
+  | 'cinema-bars'
+  | 'glitch'
+  | 'rgb-split'
+  | 'blur-focus'
+  | 'vignette-pulse'
+  | 'snow-particles'
+  | 'bw-flash';
+
+export interface VideoEffectClip {
+  id: string;
+  effectId: VideoEffectId;
+  label: string;
+  startMs: number;
+  endMs: number;
+  /** Effect intensity in [0, 100], default 70 */
+  intensity: number;
+  /** Animation speed multiplier in [0.25, 3.0], default 1.0 */
+  speed: number;
+}
+
+export type SubtitleStylePreset =
+  | 'classic-bar'
+  | 'cinema-outline'
+  | 'yellow-cinema'
+  | 'glass-pill'
+  | 'minimal-shadow';
+
+export interface SubtitleStyleConfig {
+  preset: SubtitleStylePreset;
+  fontId: string;
+  /** Font size in 1080-short-edge logical pixels (24..72) */
+  fontSize: number;
+  textColor: string;
+  outlineColor: string;
+  bgColor: string;
+  /** Background opacity in [0, 1] */
+  bgOpacity: number;
+  /** Vertical normalized canvas position in [0.1, 0.95], default 0.86 */
+  yPosition: number;
+  bold: boolean;
+}
+
+export interface SubtitleCue {
+  id: string;
+  text: string;
+  startMs: number;
+  endMs: number;
 }
 
 export interface VideoProjectPayload {
@@ -117,8 +291,15 @@ export interface VideoProjectPayload {
   clips: VideoClip[];
   audioClips: AudioTrackClip[];
   overlays: TimelineOverlayItem[];
-  /** Reserved for future multi-track PiP upgrade */
-  pipTracks?: PipClipReserved[];
+  markers?: TimelineMarker[];
+  /** Multi-track Video & Image PiP Overlays (重疊) */
+  pipTracks: PipOverlayClip[];
+  /** Time-ranged Visual Effects (特效) */
+  effects: VideoEffectClip[];
+  /** Timecoded Subtitle Cues (字幕) */
+  subtitles: SubtitleCue[];
+  /** Global Subtitle Visual Style */
+  subtitleStyle: SubtitleStyleConfig;
   /** Reused 15-parameter adjustment state from src/features/adjustment */
   adjustments: AdjustmentParams;
   styleFilterId: string | null;
@@ -149,6 +330,7 @@ export interface BuiltinBgmItem {
   id: string;
   title: string;
   moodTag: string;
+  category: 'bgm' | 'sfx';
   durationMs: number;
   audioUrl: string;
 }
@@ -162,6 +344,8 @@ export interface VideoExportOptions {
   videoBitrateBps?: number;
   audioBitrateBps?: number;
   watermarkEnabled: boolean;
+  /** Optional 4-char hex ID synchronized with stream-save filename and invisible watermark */
+  watermarkHexId?: string;
   /** Optional pre-acquired writable stream from showSaveFilePicker for zero-RAM streaming */
   writableStream?: FileSystemWritableFileStream | null;
   onProgress: (percent: number, stage: ExportStage) => void;
@@ -178,7 +362,7 @@ export interface VideoExportResult {
 }
 
 export type SelectedTimelineItem = {
-  kind: 'clip' | 'audio' | 'overlay';
+  kind: 'clip' | 'audio' | 'overlay' | 'pip' | 'effect' | 'subtitle';
   id: string;
 };
 

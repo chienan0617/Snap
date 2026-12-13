@@ -1,22 +1,28 @@
-import { useEffect, type JSX } from 'react';
+import { useEffect, useState, type JSX } from 'react';
 import {
   ArrowRight,
   AudioLines,
   Clapperboard,
   FolderOpen,
   HardDrive,
+  Presentation,
+  ShieldCheck,
   SlidersHorizontal,
 } from 'lucide-react';
 import caLogoUrl from '../../../assets/ca-logo.svg';
+import { getCreatorInitials } from '../../profile/engine/profileSanitizer';
+import { useProfileStore } from '../../profile/store/useProfileStore';
 import { useHubStore } from '../store/useHubStore';
 import type { ProjectFilterKind } from '../types/project.types';
 import { RecentProjectCard } from './RecentProjectCard';
+import { WatermarkVerifierModal } from './WatermarkVerifierModal';
 
 const FILTER_OPTIONS: readonly { id: ProjectFilterKind; label: string }[] = [
   { id: 'all', label: '全部' },
   { id: 'photo', label: '照片' },
   { id: 'video', label: '影片' },
   { id: 'audio', label: '音訊' },
+  { id: 'slides', label: '簡報' },
 ];
 
 function PhotoWorkbenchSchematic(): JSX.Element {
@@ -168,13 +174,13 @@ function AudioConsoleSchematic(): JSX.Element {
         </div>
 
         {/* Track 3: Cool Slate SFX */}
-        <div className="h-5 flex items-center pl-[32%]">
-          <div className="h-full w-[44%] rounded-md bg-[#9FB3C8]/16 border border-[#9FB3C8]/38 px-2 flex items-center gap-1">
+        <div className="h-5 flex items-center pl-[26%]">
+          <div className="h-full w-[54%] rounded-md bg-[#9FB3C8]/16 border border-[#9FB3C8]/38 px-2 flex items-center gap-1">
             {[30, 80, 60, 95, 50, 40, 72, 35].map((h, i) => (
               <span
                 key={i}
                 style={{ height: `${Math.round(h * 0.6)}%` }}
-                className="flex-1 rounded-full bg-[#CBD8E6]/75"
+                className="flex-1 min-w-[2px] rounded-full bg-[#CBD8E6]/75"
               />
             ))}
           </div>
@@ -184,6 +190,45 @@ function AudioConsoleSchematic(): JSX.Element {
         <div className="absolute top-0 bottom-0 left-[52%] w-px bg-[#EF4444]">
           <span className="absolute -top-1.5 left-1/2 -translate-x-1/2 w-2.5 h-2.5 rounded-sm bg-[#EF4444]" />
         </div>
+      </div>
+    </div>
+  );
+}
+
+function SlidesCanvasSchematic(): JSX.Element {
+  return (
+    <div
+      aria-hidden="true"
+      className="relative w-full h-36 sm:h-40 rounded-xl bg-[#0D0F14] border border-white/10 overflow-hidden p-3.5 flex flex-col justify-between gap-2.5"
+    >
+      {/* Top 16:9 mini slide stage with snap crosshair & chart preview */}
+      <div className="relative flex-1 rounded-lg bg-[#141720] border border-white/14 px-3 py-2.5 flex items-center justify-between gap-3 overflow-hidden">
+        {/* Subtle vertical center snap guide */}
+        <span className="absolute top-0 bottom-0 left-1/2 w-px bg-[#D4A373]/40" />
+
+        {/* Left glass typography block */}
+        <div className="w-[46%] space-y-1.5 z-10">
+          <span className="block w-8 h-1 rounded-full bg-[#D4A373]/80" />
+          <span className="block w-full h-2.5 rounded-sm bg-white/75" />
+          <span className="block w-4/5 h-1.5 rounded-sm bg-white/30" />
+          <span className="block w-3/5 h-1.5 rounded-sm bg-white/20" />
+        </div>
+
+        {/* Right mini native bar chart card */}
+        <div className="w-[44%] h-full rounded-md bg-white/[0.06] border border-white/18 p-2 flex items-end gap-1.5 z-10">
+          <span className="flex-1 h-[38%] rounded-t-sm bg-[#9FB3C8]/75" />
+          <span className="flex-1 h-[62%] rounded-t-sm bg-[#7B9683]/80" />
+          <span className="flex-1 h-[84%] rounded-t-sm bg-[#D4A373]/85" />
+          <span className="flex-1 h-full rounded-t-sm bg-[#F4F5F7]/80" />
+        </div>
+      </div>
+
+      {/* Bottom mini Canva-style filmstrip */}
+      <div className="flex items-center gap-1.5 h-5">
+        <span className="w-10 h-full rounded bg-white/18 border border-[#F4F5F7]/75" />
+        <span className="w-10 h-full rounded bg-white/[0.06] border border-white/14" />
+        <span className="w-10 h-full rounded bg-white/[0.06] border border-white/14" />
+        <span className="ml-auto font-numeric text-[10px] text-[#A6ABB8]">16:9 · PPTX</span>
       </div>
     </div>
   );
@@ -199,12 +244,24 @@ export function StudioHubPage(): JSX.Element {
   const setFilterKind = useHubStore((s) => s.setFilterKind);
   const createNewProject = useHubStore((s) => s.createNewProject);
   const openProject = useHubStore((s) => s.openProject);
+  const openProfile = useHubStore((s) => s.openProfile);
   const deleteProject = useHubStore((s) => s.deleteProject);
   const clearError = useHubStore((s) => s.clearError);
+
+  const creatorProfile = useProfileStore((s) => s.profile);
+  const hasLoadedProfile = useProfileStore((s) => s.hasLoaded);
+  const loadProfile = useProfileStore((s) => s.loadProfile);
+  const [verifierOpen, setVerifierOpen] = useState(false);
 
   useEffect(() => {
     void loadRecentProjects();
   }, [loadRecentProjects]);
+
+  useEffect(() => {
+    if (!hasLoadedProfile) {
+      void loadProfile();
+    }
+  }, [hasLoadedProfile, loadProfile]);
 
   const filteredProjects =
     filterKind === 'all'
@@ -214,9 +271,16 @@ export function StudioHubPage(): JSX.Element {
   const photoCount = recentProjects.filter((p) => p.kind === 'photo').length;
   const videoCount = recentProjects.filter((p) => p.kind === 'video').length;
   const audioCount = recentProjects.filter((p) => p.kind === 'audio').length;
+  const slidesCount = recentProjects.filter((p) => p.kind === 'slides').length;
 
   const emptyFilterLabel =
-    filterKind === 'photo' ? '照片' : filterKind === 'video' ? '影片' : '音訊';
+    filterKind === 'photo'
+      ? '照片'
+      : filterKind === 'video'
+        ? '影片'
+        : filterKind === 'audio'
+          ? '音訊'
+          : '簡報';
 
   return (
     <div className="h-dvh w-screen overflow-y-auto overflow-x-hidden studio-scroll bg-[#0B0C10] text-[#F4F5F7]">
@@ -237,14 +301,49 @@ export function StudioHubPage(): JSX.Element {
                 CA Studio
               </span>
               <span className="block text-xs text-[#A6ABB8] truncate">
-                圖／影／音三模式本機創作工作台
+                圖／影／音／簡報四模式本機創作工作台
               </span>
             </div>
           </div>
 
-          <div className="hidden sm:inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-white/[0.05] border border-white/12 text-xs text-[#C5C9D4] shrink-0">
-            <HardDrive className="w-3.5 h-3.5 text-[#F4F5F7]" strokeWidth={1.75} aria-hidden="true" />
-            <span>純本機運算 · 專案留存於此裝置</span>
+          <div className="flex items-center gap-2.5 shrink-0">
+            <div className="hidden lg:inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-white/[0.05] border border-white/12 text-xs text-[#C5C9D4] shrink-0">
+              <HardDrive className="w-3.5 h-3.5 text-[#F4F5F7]" strokeWidth={1.75} aria-hidden="true" />
+              <span>純本機運算 · 專案留存於此裝置</span>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setVerifierOpen(true)}
+              aria-label="開啟隱形浮水印查驗器"
+              className="min-h-[44px] sm:min-h-[38px] px-3 sm:px-3.5 rounded-full glass-capsule inline-flex items-center gap-1.5 text-xs font-medium text-[#F4F5F7] cursor-pointer"
+            >
+              <ShieldCheck className="w-3.5 h-3.5 text-[#9BB6A3] shrink-0" strokeWidth={1.9} aria-hidden="true" />
+              <span className="hidden sm:inline">浮水印查驗</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={openProfile}
+              aria-label="前往個人主頁"
+              className="group min-h-[44px] sm:min-h-[38px] pl-1.5 pr-3.5 rounded-full glass-capsule inline-flex items-center gap-2 text-xs font-medium text-[#F4F5F7] cursor-pointer"
+            >
+              <span className="w-6 h-6 rounded-full bg-[#171A22] border border-white/20 overflow-hidden flex items-center justify-center text-[10px] font-semibold text-[#F4F5F7] shrink-0">
+                {creatorProfile.avatarDataUrl ? (
+                  <img
+                    src={creatorProfile.avatarDataUrl}
+                    alt=""
+                    aria-hidden="true"
+                    className="w-full h-full object-cover"
+                  />
+                ) : (
+                  <span aria-hidden="true">{getCreatorInitials(creatorProfile.displayName)}</span>
+                )}
+              </span>
+              <span className="max-w-[112px] truncate">
+                {hasLoadedProfile ? creatorProfile.displayName : '個人主頁'}
+              </span>
+            </button>
           </div>
         </div>
       </header>
@@ -259,20 +358,23 @@ export function StudioHubPage(): JSX.Element {
             >
               選擇創作工作區
             </h1>
-            <p className="mt-1.5 text-sm text-[#C5C9D4] max-w-[64ch]">
-              在瀏覽器內完成專業照片調色、多段影片剪輯與 12 軌音樂混音，零上傳、即時匯出並共享影片配樂。
+            <p className="mt-1.5 text-sm text-[#C5C9D4] max-w-[68ch]">
+              在瀏覽器內完成專業照片調色、多段影片剪輯、12 軌音樂混音與跨區素材簡報設計，純本機運算、即時匯出。
             </p>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 sm:gap-5">
+          {/* 2×2 Symmetric Grid on Desktop/Tablet (with schematics) & Compact 2×2 Grid on Mobile */}
+          <div className="grid grid-cols-2 gap-3 sm:gap-5">
             {/* Photo Studio Entry Card */}
             <button
               type="button"
               onClick={() => createNewProject('photo')}
-              className="group text-left rounded-2xl glass-panel p-5 flex flex-col justify-between gap-5 transition-[transform,border-color,background-color] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] hover:-translate-y-0.5 hover:border-white/28 active:scale-[0.99] cursor-pointer"
+              className="group text-left rounded-2xl glass-panel p-3.5 sm:p-5 flex flex-col justify-between gap-3.5 sm:gap-5 transition-[transform,border-color,background-color] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] hover:-translate-y-0.5 hover:border-white/28 active:scale-[0.99] cursor-pointer"
             >
-              <div className="space-y-4">
-                <PhotoWorkbenchSchematic />
+              <div className="space-y-3 sm:space-y-4">
+                <div className="hidden sm:block">
+                  <PhotoWorkbenchSchematic />
+                </div>
                 <div>
                   <div className="flex items-center gap-2">
                     <SlidersHorizontal
@@ -280,18 +382,18 @@ export function StudioHubPage(): JSX.Element {
                       strokeWidth={1.75}
                       aria-hidden="true"
                     />
-                    <h2 className="text-[17px] font-semibold tracking-[-0.01em] text-[#F4F5F7]">
+                    <h2 className="text-[15px] sm:text-[17px] font-semibold tracking-[-0.01em] text-[#F4F5F7]">
                       修圖工作室
                     </h2>
                   </div>
-                  <p className="mt-1.5 text-sm text-[#C5C9D4] leading-relaxed">
-                    15 項 WebGL2 專業調色、風格濾鏡、去背貼圖、繁中文字排版與高畫質匯出。
+                  <p className="mt-1.5 text-xs sm:text-sm text-[#C5C9D4] leading-relaxed line-clamp-2 sm:line-clamp-none">
+                    15 項 WebGL2 專業調色、風格濾鏡、AI 去背貼圖、繁中文字排版與高畫質匯出。
                   </p>
                 </div>
               </div>
 
               <div className="flex items-center justify-end">
-                <span className="min-h-[44px] px-4 rounded-full btn-primary-ivory text-xs font-semibold inline-flex items-center gap-1.5">
+                <span className="min-h-[44px] px-3 sm:px-4 rounded-full btn-primary-ivory text-xs font-semibold inline-flex items-center gap-1.5">
                   <span>開始修圖</span>
                   <ArrowRight
                     className="w-3.5 h-3.5 transition-transform duration-200 group-hover:translate-x-0.5"
@@ -306,10 +408,12 @@ export function StudioHubPage(): JSX.Element {
             <button
               type="button"
               onClick={() => createNewProject('video')}
-              className="group text-left rounded-2xl glass-panel p-5 flex flex-col justify-between gap-5 transition-[transform,border-color,background-color] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] hover:-translate-y-0.5 hover:border-white/28 active:scale-[0.99] cursor-pointer"
+              className="group text-left rounded-2xl glass-panel p-3.5 sm:p-5 flex flex-col justify-between gap-3.5 sm:gap-5 transition-[transform,border-color,background-color] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] hover:-translate-y-0.5 hover:border-white/28 active:scale-[0.99] cursor-pointer"
             >
-              <div className="space-y-4">
-                <VideoTimelineSchematic />
+              <div className="space-y-3 sm:space-y-4">
+                <div className="hidden sm:block">
+                  <VideoTimelineSchematic />
+                </div>
                 <div>
                   <div className="flex items-center gap-2">
                     <Clapperboard
@@ -317,18 +421,18 @@ export function StudioHubPage(): JSX.Element {
                       strokeWidth={1.75}
                       aria-hidden="true"
                     />
-                    <h2 className="text-[17px] font-semibold tracking-[-0.01em] text-[#F4F5F7]">
+                    <h2 className="text-[15px] sm:text-[17px] font-semibold tracking-[-0.01em] text-[#F4F5F7]">
                       影片剪輯
                     </h2>
                   </div>
-                  <p className="mt-1.5 text-sm text-[#C5C9D4] leading-relaxed">
+                  <p className="mt-1.5 text-xs sm:text-sm text-[#C5C9D4] leading-relaxed line-clamp-2 sm:line-clamp-none">
                     多段影片拼接修剪、變速配樂混音、時間軸字貼覆蓋、15 項調色與 MP4 匯出。
                   </p>
                 </div>
               </div>
 
               <div className="flex items-center justify-end">
-                <span className="min-h-[44px] px-4 rounded-full btn-primary-ivory text-xs font-semibold inline-flex items-center gap-1.5">
+                <span className="min-h-[44px] px-3 sm:px-4 rounded-full btn-primary-ivory text-xs font-semibold inline-flex items-center gap-1.5">
                   <span>開始剪片</span>
                   <ArrowRight
                     className="w-3.5 h-3.5 transition-transform duration-200 group-hover:translate-x-0.5"
@@ -343,10 +447,12 @@ export function StudioHubPage(): JSX.Element {
             <button
               type="button"
               onClick={() => createNewProject('audio')}
-              className="group text-left rounded-2xl glass-panel p-5 flex flex-col justify-between gap-5 transition-[transform,border-color,background-color] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] hover:-translate-y-0.5 hover:border-white/28 active:scale-[0.99] cursor-pointer"
+              className="group text-left rounded-2xl glass-panel p-3.5 sm:p-5 flex flex-col justify-between gap-3.5 sm:gap-5 transition-[transform,border-color,background-color] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] hover:-translate-y-0.5 hover:border-white/28 active:scale-[0.99] cursor-pointer"
             >
-              <div className="space-y-4">
-                <AudioConsoleSchematic />
+              <div className="space-y-3 sm:space-y-4">
+                <div className="hidden sm:block">
+                  <AudioConsoleSchematic />
+                </div>
                 <div>
                   <div className="flex items-center gap-2">
                     <AudioLines
@@ -354,19 +460,58 @@ export function StudioHubPage(): JSX.Element {
                       strokeWidth={1.75}
                       aria-hidden="true"
                     />
-                    <h2 className="text-[17px] font-semibold tracking-[-0.01em] text-[#F4F5F7]">
+                    <h2 className="text-[15px] sm:text-[17px] font-semibold tracking-[-0.01em] text-[#F4F5F7]">
                       音樂剪輯
                     </h2>
                   </div>
-                  <p className="mt-1.5 text-sm text-[#C5C9D4] leading-relaxed">
+                  <p className="mt-1.5 text-xs sm:text-sm text-[#C5C9D4] leading-relaxed line-clamp-2 sm:line-clamp-none">
                     12 軌波形混音、3 段 EQ、影片抽音、MP3／WAV 匯出與一鍵存為影片配樂。
                   </p>
                 </div>
               </div>
 
               <div className="flex items-center justify-end">
-                <span className="min-h-[44px] px-4 rounded-full btn-primary-ivory text-xs font-semibold inline-flex items-center gap-1.5">
+                <span className="min-h-[44px] px-3 sm:px-4 rounded-full btn-primary-ivory text-xs font-semibold inline-flex items-center gap-1.5">
                   <span>開始混音</span>
+                  <ArrowRight
+                    className="w-3.5 h-3.5 transition-transform duration-200 group-hover:translate-x-0.5"
+                    strokeWidth={2}
+                    aria-hidden="true"
+                  />
+                </span>
+              </div>
+            </button>
+
+            {/* Slides Studio Entry Card */}
+            <button
+              type="button"
+              onClick={() => createNewProject('slides')}
+              className="group text-left rounded-2xl glass-panel p-3.5 sm:p-5 flex flex-col justify-between gap-3.5 sm:gap-5 transition-[transform,border-color,background-color] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] hover:-translate-y-0.5 hover:border-white/28 active:scale-[0.99] cursor-pointer"
+            >
+              <div className="space-y-3 sm:space-y-4">
+                <div className="hidden sm:block">
+                  <SlidesCanvasSchematic />
+                </div>
+                <div>
+                  <div className="flex items-center gap-2">
+                    <Presentation
+                      className="w-4 h-4 text-[#F4F5F7] shrink-0"
+                      strokeWidth={1.75}
+                      aria-hidden="true"
+                    />
+                    <h2 className="text-[15px] sm:text-[17px] font-semibold tracking-[-0.01em] text-[#F4F5F7]">
+                      簡報設計
+                    </h2>
+                  </div>
+                  <p className="mt-1.5 text-xs sm:text-sm text-[#C5C9D4] leading-relaxed line-clamp-2 sm:line-clamp-none">
+                    毛玻璃與極簡主題範本、SVG 圖表與表格、跨區貼圖影音插入、全螢幕放映與可編輯 PPTX／PDF 匯出。
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-end">
+                <span className="min-h-[44px] px-3 sm:px-4 rounded-full btn-primary-ivory text-xs font-semibold inline-flex items-center gap-1.5">
+                  <span>開始簡報</span>
                   <ArrowRight
                     className="w-3.5 h-3.5 transition-transform duration-200 group-hover:translate-x-0.5"
                     strokeWidth={2}
@@ -408,7 +553,9 @@ export function StudioHubPage(): JSX.Element {
                       ? photoCount
                       : opt.id === 'video'
                         ? videoCount
-                        : audioCount;
+                        : opt.id === 'audio'
+                          ? audioCount
+                          : slidesCount;
                 return (
                   <button
                     key={opt.id}
@@ -473,7 +620,7 @@ export function StudioHubPage(): JSX.Element {
               </h3>
               <p className="mt-1.5 text-sm text-[#A6ABB8] max-w-[44ch] leading-relaxed">
                 {recentProjects.length === 0
-                  ? '點選上方「修圖工作室」、「影片剪輯」或「音樂剪輯」開始創作，編輯進度會自動儲存於本機裝置。'
+                  ? '點選上方「修圖工作室」、「影片剪輯」、「音樂剪輯」或「簡報設計」開始創作，編輯進度會自動儲存於本機裝置。'
                   : '切換篩選條件或建立新的創作專案即可於此檢視並一鍵續編。'}
               </p>
             </div>
@@ -491,6 +638,11 @@ export function StudioHubPage(): JSX.Element {
           )}
         </section>
       </main>
+
+      <WatermarkVerifierModal
+        isOpen={verifierOpen}
+        onClose={() => setVerifierOpen(false)}
+      />
     </div>
   );
 }

@@ -1,5 +1,5 @@
 import { useState, type JSX, type MouseEvent } from 'react';
-import { AudioLines, Film, Image, Trash2 } from 'lucide-react';
+import { AudioLines, Film, Image, Presentation, Trash2 } from 'lucide-react';
 import type { StudioProjectMeta } from '../types/project.types';
 
 interface RecentProjectCardProps {
@@ -38,7 +38,8 @@ export function RecentProjectCard({
 
   const isVideo = project.kind === 'video';
   const isAudio = project.kind === 'audio';
-  const kindLabel = isVideo ? '影片' : isAudio ? '音訊' : '照片';
+  const isSlides = project.kind === 'slides';
+  const kindLabel = isVideo ? '影片' : isAudio ? '音訊' : isSlides ? '簡報' : '照片';
 
   const handleRequestDelete = (e: MouseEvent<HTMLButtonElement>) => {
     e.stopPropagation();
@@ -63,18 +64,25 @@ export function RecentProjectCard({
     if (isAudio) {
       return <AudioLines className={sizeClass} strokeWidth={1.75} aria-hidden="true" />;
     }
+    if (isSlides) {
+      return <Presentation className={sizeClass} strokeWidth={1.75} aria-hidden="true" />;
+    }
     return <Image className={sizeClass} strokeWidth={1.75} aria-hidden="true" />;
   };
 
   const rightMetaLabel = isAudio
     ? `${project.trackCount ?? 1} 軌`
-    : project.aspectRatio;
+    : isSlides && project.slideCount
+      ? `${project.slideCount} 頁 · ${project.aspectRatio}`
+      : project.aspectRatio;
 
   const deleteNote = isVideo
     ? '本地影片素材將一併移除。'
     : isAudio
       ? '本地音訊素材將一併移除。'
-      : '';
+      : isSlides
+        ? '本地簡報媒體將一併移除。'
+        : '';
 
   return (
     <article

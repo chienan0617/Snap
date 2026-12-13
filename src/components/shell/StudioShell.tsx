@@ -32,12 +32,14 @@ export interface StudioShellProps {
   initialDraftId?: string | null;
   startFresh?: boolean;
   onBackToHub?: () => void;
+  onDraftIdAssigned?: (draftId: string) => void;
 }
 
 export function StudioShell({
   initialDraftId = null,
   startFresh = false,
   onBackToHub,
+  onDraftIdAssigned,
 }: StudioShellProps = {}) {
   const isMobile = useIsMobile();
   const hasCanvas = useEditorStore((s) => s.doc.hasCanvas);
@@ -75,6 +77,7 @@ export function StudioShell({
     captureThumbnail,
     initialDraftId,
     startFresh,
+    onDraftIdAssigned,
   });
   const { saveCutoutToLibrary, removeCutoutFromLibrary } = useCutoutLibrary();
 

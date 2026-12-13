@@ -417,6 +417,10 @@ export class AudioMediaPool {
     return total;
   }
 
+  revive(): void {
+    this.disposed = false;
+  }
+
   dispose(): void {
     this.disposed = true;
     this.bufferCache.clear();

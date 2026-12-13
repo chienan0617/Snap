@@ -14,6 +14,11 @@ import {
   Terminal,
   X,
 } from 'lucide-react';
+import { formatExportFileNameWithHex } from '../../../platform/exportFileName';
+import {
+  createWatermarkPayload,
+  embedWatermarkIntoPngBlob,
+} from '../../../platform/watermark';
 import { ENABLE_LOCAL_CUTOUT_MODEL } from '../config/model-config';
 import { useStickerCutout } from '../hooks/useStickerCutout';
 import type { StickerCutoutModalProps } from '../types/cutout.types';
@@ -114,10 +119,16 @@ function StickerCutoutSession({
     setActionBusy(true);
     try {
       const result = await actions.exportSticker();
-      const url = URL.createObjectURL(result.blob);
+      const watermark = createWatermarkPayload('sticker');
+      const watermarkedBlob = await embedWatermarkIntoPngBlob(result.blob, watermark);
+      const url = URL.createObjectURL(watermarkedBlob);
       const anchor = document.createElement('a');
       anchor.href = url;
-      anchor.download = `ca-studio-sticker-${Date.now()}.png`;
+      anchor.download = formatExportFileNameWithHex(
+        `ca-studio-sticker-${Date.now()}`,
+        'png',
+        watermark.hexId,
+      );
       document.body.appendChild(anchor);
       anchor.click();
       document.body.removeChild(anchor);

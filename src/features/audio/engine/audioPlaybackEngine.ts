@@ -223,6 +223,10 @@ export class AudioPlaybackEngine {
     };
   }
 
+  revive(): void {
+    this.disposed = false;
+  }
+
   dispose(): void {
     this.disposed = true;
     this.playing = false;

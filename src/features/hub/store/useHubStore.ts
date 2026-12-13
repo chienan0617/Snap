@@ -1,4 +1,8 @@
 import { create } from 'zustand';
+import {
+  navigateToStudioRoute,
+  parseStudioHash,
+} from '../routing/hashRouter';
 import { projectRepository, type ProjectRepository } from '../storage/projectRepository';
 import type {
   AutoSaveStatus,
@@ -34,7 +38,10 @@ export interface HubStoreActions {
   openNewVideoWithSharedBgm: () => string;
   consumePendingVideoEntryHint: () => void;
   openProject: (id: string, kind: ProjectKind) => void;
+  openProfile: () => void;
   returnToHub: () => Promise<void>;
+  syncFromHash: (rawHash: string) => void;
+  syncActiveProjectUrl: (kind: ProjectKind, projectId: string) => void;
   deleteProject: (id: string, kind: ProjectKind, cleanMedia?: ProjectMediaCleaner) => Promise<void>;
   setAutoSaveStatus: (status: AutoSaveStatus) => void;
   setActiveProjectId: (id: string | null) => void;
@@ -46,6 +53,7 @@ export type HubStore = HubStoreState & HubStoreActions;
 let activeRepository: ProjectRepository = projectRepository;
 let registeredVideoCleaner: ProjectMediaCleaner | null = null;
 let registeredAudioCleaner: ProjectMediaCleaner | null = null;
+let registeredSlidesCleaner: ProjectMediaCleaner | null = null;
 
 export function configureHubRepository(repo: ProjectRepository): void {
   activeRepository = repo;
@@ -57,6 +65,10 @@ export function registerVideoProjectCleaner(cleaner: ProjectMediaCleaner | null)
 
 export function registerAudioProjectCleaner(cleaner: ProjectMediaCleaner | null): void {
   registeredAudioCleaner = cleaner;
+}
+
+export function registerSlidesProjectCleaner(cleaner: ProjectMediaCleaner | null): void {
+  registeredSlidesCleaner = cleaner;
 }
 
 function generateProjectId(kind: ProjectKind): string {
@@ -95,15 +107,17 @@ export const useHubStore = create<HubStore>((set, get) => ({
 
   createNewProject: (kind) => {
     const newId = generateProjectId(kind);
+    const activeId = kind === 'photo' ? null : newId;
     set((state) => ({
       activeWorkspace: kind,
-      activeProjectId: kind === 'photo' ? null : newId,
+      activeProjectId: activeId,
       photoEntryMode: 'new',
       pendingVideoEntryHint: null,
       sessionNonce: state.sessionNonce + 1,
       autoSaveStatus: 'idle',
       lastError: null,
     }));
+    navigateToStudioRoute({ workspace: kind, projectId: activeId });
     return newId;
   },
 
@@ -118,6 +132,7 @@ export const useHubStore = create<HubStore>((set, get) => ({
       autoSaveStatus: 'idle',
       lastError: null,
     }));
+    navigateToStudioRoute({ workspace: 'video', projectId: newId });
     return newId;
   },
 
@@ -133,6 +148,18 @@ export const useHubStore = create<HubStore>((set, get) => ({
       autoSaveStatus: 'saved',
       lastError: null,
     }));
+    navigateToStudioRoute({ workspace: kind, projectId: id });
+  },
+
+  openProfile: () => {
+    set({
+      activeWorkspace: 'profile',
+      activeProjectId: null,
+      pendingVideoEntryHint: null,
+      autoSaveStatus: 'idle',
+      lastError: null,
+    });
+    navigateToStudioRoute({ workspace: 'profile', projectId: null });
   },
 
   returnToHub: async () => {
@@ -142,7 +169,90 @@ export const useHubStore = create<HubStore>((set, get) => ({
       pendingVideoEntryHint: null,
       autoSaveStatus: 'idle',
     });
+    navigateToStudioRoute({ workspace: 'hub', projectId: null });
     await get().loadRecentProjects();
+  },
+
+  syncFromHash: (rawHash) => {
+    const route = parseStudioHash(rawHash);
+    const current = get();
+
+    if (route.workspace === 'hub') {
+      if (current.activeWorkspace !== 'hub' || current.activeProjectId !== null) {
+        set({
+          activeWorkspace: 'hub',
+          activeProjectId: null,
+          pendingVideoEntryHint: null,
+          autoSaveStatus: 'idle',
+        });
+        void get().loadRecentProjects();
+      }
+      if (!rawHash || rawHash === '#') {
+        navigateToStudioRoute({ workspace: 'hub', projectId: null }, { replace: true });
+      }
+      return;
+    }
+
+    if (route.workspace === 'profile') {
+      if (current.activeWorkspace !== 'profile' || current.activeProjectId !== null) {
+        set({
+          activeWorkspace: 'profile',
+          activeProjectId: null,
+          pendingVideoEntryHint: null,
+          autoSaveStatus: 'idle',
+          lastError: null,
+        });
+      }
+      if (rawHash !== '#/profile') {
+        navigateToStudioRoute({ workspace: 'profile', projectId: null }, { replace: true });
+      }
+      return;
+    }
+
+    if (route.workspace === 'video' || route.workspace === 'audio' || route.workspace === 'slides') {
+      const targetId = route.projectId ?? generateProjectId(route.workspace);
+      if (!route.projectId) {
+        navigateToStudioRoute({ workspace: route.workspace, projectId: targetId }, { replace: true });
+      }
+      if (current.activeWorkspace === route.workspace && current.activeProjectId === targetId) {
+        return;
+      }
+      set((state) => ({
+        activeWorkspace: route.workspace,
+        activeProjectId: targetId,
+        pendingVideoEntryHint: null,
+        sessionNonce: state.sessionNonce + 1,
+        autoSaveStatus: route.projectId ? 'saved' : 'idle',
+        lastError: null,
+      }));
+      return;
+    }
+
+    // route.workspace === 'photo'
+    const targetDraftId = route.projectId;
+    if (
+      current.activeWorkspace === 'photo' &&
+      current.activeProjectId === targetDraftId &&
+      current.photoEntryMode === (targetDraftId ? 'draft' : 'new')
+    ) {
+      return;
+    }
+    set((state) => ({
+      activeWorkspace: 'photo',
+      activeProjectId: targetDraftId,
+      photoEntryMode: targetDraftId ? 'draft' : 'new',
+      pendingVideoEntryHint: null,
+      sessionNonce: state.sessionNonce + 1,
+      autoSaveStatus: targetDraftId ? 'saved' : 'idle',
+      lastError: null,
+    }));
+  },
+
+  syncActiveProjectUrl: (kind, projectId) => {
+    const current = get();
+    if (current.activeWorkspace !== kind) return;
+    set({ activeProjectId: projectId });
+    navigateToStudioRoute({ workspace: kind, projectId }, { replace: true });
   },
 
   deleteProject: async (id, kind, cleanMedia) => {
@@ -158,9 +268,17 @@ export const useHubStore = create<HubStore>((set, get) => ({
         if (cleaner) {
           await cleaner(id).catch(() => undefined);
         }
+      } else if (kind === 'slides') {
+        const cleaner = cleanMedia ?? registeredSlidesCleaner;
+        if (cleaner) {
+          await cleaner(id).catch(() => undefined);
+        }
       }
 
       const wasActive = get().activeProjectId === id;
+      if (wasActive) {
+        navigateToStudioRoute({ workspace: 'hub', projectId: null }, { replace: true });
+      }
       set((state) => ({
         recentProjects: state.recentProjects.filter((p) => p.id !== id),
         ...(wasActive

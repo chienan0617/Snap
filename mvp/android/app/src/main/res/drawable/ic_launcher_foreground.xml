@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="1254"
+    android:viewportHeight="1254">
+    <!-- Official CA Studio geometric monogram paths from src/assets/ca-logo.svg -->
+    <group
+        android:pivotX="627"
+        android:pivotY="627"
+        android:scaleX="0.6667"
+        android:scaleY="0.6667">
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M663,376 L455,376 C320,376 211,485 211,620 C211,753 308,858 441,858 L542,858 L608,758 L447,758 C371,758 309,696 309,620 C309,544 371,481 447,481 L592,481 Z" />
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M740,376 L1034,856 L921,856 L739,562 L634,717 L509,717 Z" />
+    </group>
+</vector>

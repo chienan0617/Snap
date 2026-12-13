@@ -1,8 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import type { StickerResult } from '../../../addons/sticker-cutout';
+import {
+  formatExportFileNameWithHex,
+  generateHexSuffix,
+} from '../../../platform/exportFileName';
 import { cutoutLibraryStore } from '../../../storage/cutoutLibraryStore';
+import type { SavedCutoutRecord } from '../../../types/cutout';
 import { projectRepository } from '../../hub/storage/projectRepository';
 import { sharedBgmRepository } from '../../hub/storage/sharedBgmRepository';
+import { studioAssetVault, type StudioAssetItem } from '../../hub/storage/studioAssetVault';
 import type { SharedBgmRecord } from '../../hub/types/project.types';
+import { generateBuiltinAudioWavFile } from '../engine/builtinAudioSynth';
 import { mediaStorage } from '../engine/mediaStorage';
 import { videoExportEngine, VideoExportEngine } from '../engine/videoExportEngine';
 import { useVideoStore } from '../store/useVideoStore';
@@ -31,6 +39,30 @@ function blobToDataUrl(blob: Blob): Promise<string> {
   });
 }
 
+function readImageDimensions(url: string): Promise<{ width: number; height: number } | null> {
+  if (typeof Image === 'undefined') return Promise.resolve(null);
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () =>
+      resolve({
+        width: img.naturalWidth || 720,
+        height: img.naturalHeight || 720,
+      });
+    img.onerror = () => resolve(null);
+    img.src = url;
+  });
+}
+
+async function dataUrlToFile(dataUrl: string, fileName: string): Promise<File | null> {
+  try {
+    const res = await fetch(dataUrl);
+    const blob = await res.blob();
+    return new File([blob], fileName, { type: blob.type || 'image/jpeg' });
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Encapsulates all OPFS/IndexedDB media IO, cutout library access, and VideoExportEngine
  * execution so React components stay strictly decoupled from low-level storage & codecs.
@@ -39,6 +71,7 @@ export function useVideoMediaActions() {
   const [isImporting, setIsImporting] = useState(false);
   const [cutoutStickers, setCutoutStickers] = useState<VideoCutoutStickerItem[]>([]);
   const [sharedBgmList, setSharedBgmList] = useState<SharedBgmRecord[]>([]);
+  const [vaultPhotos, setVaultPhotos] = useState<StudioAssetItem[]>([]);
   const abortControllerRef = useRef<AbortController | null>(null);
 
   const fetchCutoutStickers = useCallback(async (): Promise<VideoCutoutStickerItem[]> => {
@@ -86,6 +119,12 @@ export function useVideoMediaActions() {
       .list()
       .then((list) => {
         if (!cancelled) setSharedBgmList(list);
+      })
+      .catch(() => undefined);
+    void studioAssetVault
+      .listByCategory('photos')
+      .then((items) => {
+        if (!cancelled) setVaultPhotos(items);
       })
       .catch(() => undefined);
     return () => {
@@ -274,7 +313,9 @@ export function useVideoMediaActions() {
       store.setIsPlaying(false);
 
       // Optional File System Access streaming handle (for long videos on supported Chromium)
+      const watermarkHexId = generateHexSuffix();
       let writableStream: FileSystemWritableFileStream | null = null;
+      let streamSavedFileName: string | null = null;
       if (params.useStreamSave && VideoExportEngine.isStreamSavePickerSupported()) {
         try {
           const picker = (
@@ -285,10 +326,20 @@ export function useVideoMediaActions() {
               }) => Promise<FileSystemFileHandle>;
             }
           ).showSaveFilePicker;
+          const cleanTitle = store.title
+            .trim()
+            .replace(/[\\/:*?"<>|]+/g, '_')
+            .slice(0, 48);
+          const suggestedName = formatExportFileNameWithHex(
+            cleanTitle || 'ca-studio-video',
+            'mp4',
+            watermarkHexId,
+          );
           const handle = await picker({
-            suggestedName: `${store.title.trim() || 'ca-studio-video'}.mp4`,
+            suggestedName,
             types: [{ description: 'MP4 Video', accept: { 'video/mp4': ['.mp4'] } }],
           });
+          streamSavedFileName = handle.name || suggestedName;
           writableStream = await handle.createWritable();
         } catch (err) {
           // User dismissed file picker -> abort cleanly without error
@@ -296,6 +347,7 @@ export function useVideoMediaActions() {
           if (name === 'AbortError') {
             return null;
           }
+          streamSavedFileName = null;
           writableStream = null;
         }
       }
@@ -310,6 +362,7 @@ export function useVideoMediaActions() {
         resolution: params.resolution,
         fps: params.fps,
         watermarkEnabled: params.watermarkEnabled,
+        watermarkHexId,
         writableStream,
         signal: controller.signal,
         onProgress: (percent, stage) => {
@@ -322,8 +375,11 @@ export function useVideoMediaActions() {
       }
 
       if (res.ok) {
-        useVideoStore.getState().setExportDone(res.value);
-        return res.value;
+        const finalResult: VideoExportResult = streamSavedFileName
+          ? { ...res.value, fileName: streamSavedFileName }
+          : res.value;
+        useVideoStore.getState().setExportDone(finalResult);
+        return finalResult;
       }
 
       if (res.error.code === 'EXPORT_ABORTED') {
@@ -363,15 +419,204 @@ export function useVideoMediaActions() {
     }
   }, []);
 
+  const importPipVideoFile = useCallback(async (file: File) => {
+    const projectId = useVideoStore.getState().projectId;
+    if (!projectId) return;
+
+    setIsImporting(true);
+    try {
+      const saveRes = await mediaStorage.saveMediaFile(projectId, file);
+      if (!saveRes.ok) {
+        useVideoStore.getState().showToast(saveRes.error.message, 'error');
+        return;
+      }
+      const urlRes = await mediaStorage.getMediaObjectUrl(projectId, saveRes.value.assetId);
+      if (!urlRes.ok) {
+        useVideoStore.getState().showToast(urlRes.error.message, 'error');
+        return;
+      }
+      const tempUrl = urlRes.value;
+      try {
+        const metaRes = await mediaStorage.extractVideoMetadata(tempUrl);
+        if (!metaRes.ok) {
+          useVideoStore.getState().showToast(metaRes.error.message, 'error');
+          return;
+        }
+        const thumbs = await mediaStorage.extractThumbnailsStrip(tempUrl, metaRes.value.durationMs, 1);
+        const st = useVideoStore.getState();
+        const startMs = Math.min(st.currentTimeMs, Math.max(0, st.totalDurationMs - 300));
+        const maxEnd = Math.max(st.totalDurationMs, startMs + metaRes.value.durationMs);
+        const endMs = Math.min(maxEnd, startMs + Math.min(metaRes.value.durationMs, 6000));
+
+        st.addPipClip({
+          id: makeUuid('pip'),
+          mediaAssetId: saveRes.value.assetId,
+          mediaKind: 'video',
+          fileName: file.name,
+          sourceWidth: metaRes.value.width,
+          sourceHeight: metaRes.value.height,
+          sourceDurationMs: metaRes.value.durationMs,
+          trimStartMs: 0,
+          startMs,
+          endMs: Math.max(startMs + 300, endMs),
+          x: 0.5,
+          y: 0.5,
+          scale: 0.45,
+          rotationDeg: 0,
+          opacity: 1,
+          maskShape: 'rounded',
+          blendMode: 'source-over',
+          volume: 0.7,
+          muted: false,
+          borderEnabled: true,
+          shadowEnabled: true,
+          thumbnailUrl: thumbs[0],
+        });
+        st.showToast(`已加入重疊影片「${file.name}」`, 'success');
+      } finally {
+        URL.revokeObjectURL(tempUrl);
+      }
+    } finally {
+      setIsImporting(false);
+    }
+  }, []);
+
+  const importPipImageFile = useCallback(async (file: File) => {
+    const projectId = useVideoStore.getState().projectId;
+    if (!projectId) return;
+
+    setIsImporting(true);
+    try {
+      const saveRes = await mediaStorage.saveMediaFile(projectId, file);
+      if (!saveRes.ok) {
+        useVideoStore.getState().showToast(saveRes.error.message, 'error');
+        return;
+      }
+      const urlRes = await mediaStorage.getMediaObjectUrl(projectId, saveRes.value.assetId);
+      if (!urlRes.ok) {
+        useVideoStore.getState().showToast(urlRes.error.message, 'error');
+        return;
+      }
+      const tempUrl = urlRes.value;
+      try {
+        const dims = (await readImageDimensions(tempUrl)) ?? { width: 720, height: 720 };
+        const thumbDataUrl = await blobToDataUrl(file).catch(() => undefined);
+        const st = useVideoStore.getState();
+        const startMs = Math.min(st.currentTimeMs, Math.max(0, st.totalDurationMs - 300));
+        const endMs = Math.min(Math.max(st.totalDurationMs, 3000), startMs + 3000);
+
+        st.addPipClip({
+          id: makeUuid('pip'),
+          mediaAssetId: saveRes.value.assetId,
+          mediaKind: 'image',
+          fileName: file.name,
+          sourceWidth: dims.width,
+          sourceHeight: dims.height,
+          sourceDurationMs: 0,
+          trimStartMs: 0,
+          startMs,
+          endMs: Math.max(startMs + 300, endMs),
+          x: 0.5,
+          y: 0.5,
+          scale: 0.42,
+          rotationDeg: 0,
+          opacity: 1,
+          maskShape: 'rounded',
+          blendMode: 'source-over',
+          volume: 0,
+          muted: true,
+          borderEnabled: true,
+          shadowEnabled: true,
+          thumbnailUrl: thumbDataUrl,
+        });
+        st.showToast(`已加入重疊圖片「${file.name}」`, 'success');
+      } finally {
+        URL.revokeObjectURL(tempUrl);
+      }
+    } finally {
+      setIsImporting(false);
+    }
+  }, []);
+
+  const importPipFromVaultPhoto = useCallback(
+    async (item: StudioAssetItem) => {
+      const url = await item.resolveMediaUrl();
+      if (!url) {
+        useVideoStore.getState().showToast('無法讀取修圖成品，請重新匯入圖片。', 'error');
+        return;
+      }
+      const file = await dataUrlToFile(url, `${item.title || '修圖作品'}.jpg`);
+      if (!file) {
+        useVideoStore.getState().showToast('轉換修圖作品失敗。', 'error');
+        return;
+      }
+      await importPipImageFile(file);
+    },
+    [importPipImageFile],
+  );
+
+  const saveCutoutToSharedLibrary = useCallback(
+    async (result: StickerResult) => {
+      const outlineWidth = result.postProcessOptions?.outlineWidthPx ?? 8;
+      const outlineColor = result.postProcessOptions?.outlineColor ?? '#FFFFFF';
+      const record: SavedCutoutRecord = {
+        id: `cut_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+        createdAt: Date.now(),
+        pngBlob: result.rawPngBlob ?? result.blob,
+        outlinedBlob: result.blob,
+        width: result.width,
+        height: result.height,
+        outlineEnabled: outlineWidth > 0,
+        outlineWidth,
+        outlineColor,
+      };
+      try {
+        await cutoutLibraryStore.saveCutout(record);
+        await loadCutoutStickers();
+      } catch {
+        useVideoStore.getState().showToast('儲存至共用貼圖庫失敗，仍已加入時間軸', 'error');
+      }
+    },
+    [loadCutoutStickers],
+  );
+
+  const deleteCutoutFromSharedLibrary = useCallback(
+    async (id: string) => {
+      try {
+        await cutoutLibraryStore.deleteCutout(id);
+        setCutoutStickers((prev) => prev.filter((item) => item.id !== id));
+        useVideoStore.getState().showToast('已從共用去背貼圖庫移除');
+      } catch {
+        useVideoStore.getState().showToast('移除貼圖失敗', 'error');
+      }
+    },
+    [],
+  );
+
+  const importBuiltinAudioPreset = useCallback(
+    async (presetId: string) => {
+      const file = generateBuiltinAudioWavFile(presetId);
+      await importAudioFile(file);
+    },
+    [importAudioFile],
+  );
+
   return {
     isImporting,
     cutoutStickers,
     sharedBgmList,
+    vaultPhotos,
     reloadCutoutStickers: loadCutoutStickers,
     reloadSharedBgm,
     importSharedBgm,
     deleteSharedBgm,
     readSharedBgmBlobUrl,
+    importBuiltinAudioPreset,
+    importPipVideoFile,
+    importPipImageFile,
+    importPipFromVaultPhoto,
+    saveCutoutToSharedLibrary,
+    deleteCutoutFromSharedLibrary,
     loadOrInitVideoProject,
     readStickerImageFileAsDataUrl,
     importVideoFiles,

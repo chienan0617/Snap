@@ -1,11 +1,15 @@
-# CA Studio — Tri-Mode Agent Workspace Rules (`AGENTS.md`)
+# CA Studio — Quad-Mode Agent Workspace Rules (`AGENTS.md`)
 
 ## 1. Project Identity & Mission
 
-**CA Studio** 為響應式網頁「圖／影／音」三模式創作平台（React + TypeScript + Vite + Tailwind CSS 毛玻璃設計語言），整合 **Studio Hub 入口首頁**、**修圖工作室**、**影片剪輯工作台** 與 **音樂剪輯工作台（Audio Studio）**。
+**CA Studio** 為響應式網頁「圖／影／音／簡報」四模式全能創作平台（React + TypeScript + Vite + Tailwind CSS 毛玻璃設計語言），整合 **Studio Hub 四合一首頁**、**修圖工作室**、**影片剪輯**、**音樂剪輯** 與 **Canva 等級簡報設計工作台（Slides Studio）**，並透過 **Unified Studio Asset Vault** 讓去背貼圖、修圖成品、影片與配樂在四個工作區間零摩擦複用。
 
 深度規格文件（實作前必讀）：
-- Audio Studio（目前里程碑）：
+- Slides Studio（目前里程碑）：
+  - `@docs/dev-plan/slides-studio/ARCHITECTURE.md`
+  - `@docs/dev-plan/slides-studio/TASKS.md`
+  - `@docs/dev-plan/slides-studio/VERIFICATION.md`
+- Audio Studio（既有紀錄）：
   - `@docs/dev-plan/audio-studio/ARCHITECTURE.md`
   - `@docs/dev-plan/audio-studio/TASKS.md`
   - `@docs/dev-plan/audio-studio/VERIFICATION.md`
@@ -20,58 +24,57 @@
 | --- | --- | --- | --- |
 | Runtime / Framework | React + Vite | 沿用既有 `package.json` 版本 | 禁止升級主版本或更換 bundler |
 | Language | TypeScript | `strict: true` | 禁止 `any`、`@ts-ignore`、`@ts-expect-error` |
-| Styling / UI | Tailwind CSS + Lucide React | 沿用既有毛玻璃 Design Tokens | `backdrop-filter: blur()` + 半透明亮邊框 |
-| State Management | Zustand | 沿用既有版本 | Hub、Photo、Video、Audio 四區狀態嚴格隔離 |
-| Video Muxing | `mp4-muxer` | `^5.x`（純 JS、零 WASM） | 搭配瀏覽器原生 WebCodecs / MediaRecorder |
-| Real-Time & Offline Audio | Browser Native Web Audio API | `AudioContext` + `OfflineAudioContext` | 零額外 DSP 依賴，預覽與匯出共用相同節點鏈 |
-| MP3 Background Encoding | `@breezystack/lamejs` (ESM) | `^1.2.x`（純 JS、執行於 Web Worker） | 本次唯一核准新增之執行期套件；免 COOP/COEP |
-| WAV Encoding | Pure TypeScript PCM Writer | 零外部依賴 | 16-bit Stereo RIFF/WAVE 標準封裝 |
-| Local Media & Drafts | OPFS + IndexedDB | 原生 Web API（共用 `ca_studio_projects_db` v2） | 原始音檔存 OPFS，專案元資料與共用配樂清單存 IndexedDB |
+| Styling / UI | Tailwind CSS + Lucide React | 沿用既有 Editorial Obsidian Darkroom 毛玻璃 Design Tokens (`DESIGN.md`) | `backdrop-filter: blur()` + 細亮邊框，零紫色漸層 |
+| State Management | Zustand | 沿用既有版本 | Hub、Photo、Video、Audio、Slides 五區狀態嚴格隔離 |
+| Stage Architecture | Normalized JSON AST + DOM/SVG Scaled Stage | 零額外 Canvas 框架依賴 | 邏輯座標系 `1920x1080`（依比例換算），原生支援毛玻璃、IME 與影音 |
+| PPTX Export | `pptxgenjs` | `^3.12.x`（純前端） | 核准新增：將 JSON AST 直接轉為可編輯原生 `.pptx` |
+| PDF Export | `jspdf` | `^2.5.x`（純前端） | 核准新增：組裝逐頁高解析 PDF |
+| PNG Rasterizer & ZIP | `html-to-image` + `jszip` | `^1.11.x` / `^3.10.x` | 核准新增：將投影片舞台光柵化為 PNG 並打包 `.zip` |
+| Local Persistence | OPFS + IndexedDB (`ca_studio_projects_db`) | 原生 Web API | 簡報草稿與跨區素材索引存 IndexedDB，大檔影音存 OPFS |
 | Testing / Lint | Vitest + ESLint + TypeScript CLI | 沿用既有 repo 設定 | 嚴禁以 `.skip` 跳過失敗測試 |
 
 ## 3. Directory Ownership & Import Boundaries
 
-- `src/features/audio/`：音樂剪輯型別、純時間軸數學、波形 Peaks 快取、Web Audio 混音引擎、WAV/MP3 匯出與 Worker、Zustand 狀態與 UI 元件。
-- `src/features/hub/`：Studio Hub 三模式入口首頁（`photo | video | audio`）、`WorkspaceShell`、近期專案草稿庫與跨工作區 `sharedBgmRepository`。
-- `src/features/video/`：影片剪輯工作區；音樂工作區僅透過共用 OPFS／IndexedDB `sharedBgmRepository` 契約交付剪輯完成之配樂，**禁止**直接匯入影片工作區內部 store。
-- `src/features/adjustment/`：既規劃之 15 項 WebGL2 調色引擎；僅可透過 `src/features/adjustment/index.ts` 公開介面複用。
+- `src/features/slides/`：簡報工作區全部型別、純幾何／對齊／範本引擎、三格式匯出引擎（PPTX / PDF / PNG-ZIP）、Zustand 狀態與 UI 元件。
+- `src/features/hub/`：四模式 Studio Hub 首頁（`photo | video | audio | slides`）、`WorkspaceShell`、`hashRouter` 與跨區 `studioAssetVault.ts`。
+- `src/features/audio/`、`src/features/video/`、`src/features/adjustment/`：既有音訊、影片與 15 項調色工作區，維持既定契約與隔離。
 - **嚴格單向匯入規則**：
-  - `src/features/audio/engine/` 與 `workers/` 必須為純 TypeScript 模組，**禁止**匯入 React、Zustand 或 UI 元件。
-  - `src/features/audio/components/` 僅透過 `store/` 與 `hooks/` 操作狀態，**禁止**直接操作 `AudioContext`、`OfflineAudioContext`、Worker 或 OPFS。
-  - `WorkspaceShell` 僅透過 `React.lazy(() => import('../../audio'))` 掛載音樂工作區，確保首頁與修圖路徑零音訊程式碼負擔。
+  - `src/features/slides/engine/` 與 `exporters/` 必須為純 TypeScript 模組，**禁止**匯入 React、Zustand 或 UI 元件（`slideRasterizer` 僅接收 DOM 節點參考）。
+  - `src/features/slides/components/` 僅透過 `store/` 與 `hooks/` 讀取狀態，**禁止**直接呼叫 `pptxgenjs`、`jspdf`、OPFS 或 IndexedDB（透過 exporters / hooks / services 呼叫）。
+  - 簡報工作區僅透過 `src/features/hub/storage/studioAssetVault.ts` 讀取去背貼圖、修圖成品、影片與配樂，**禁止**直接匯入其他工作區的內部 store。
+  - `WorkspaceShell` 僅透過 `React.lazy(() => import('../../slides'))` 掛載簡報工作區，確保首頁與其他工作區零簡報套件負擔。
 
 ## 4. Coding Standards & Naming Conventions
 
-- **檔案命名**：React 元件採 `PascalCase.tsx`；純邏輯、store、hooks 與型別採 `camelCase.ts`；Web Worker 檔採 `*.worker.ts`；單元測試置於 `__tests__/*.test.ts`。
-- **時間與音量單位**：時間軸欄位一律使用**毫秒整數（`ms`，後綴 `Ms`）**；音量線性增益為 `[0, 2.0]`（`1.0` = 0 dB）；EQ 增益為分貝 `[-12, +12]` dB；聲像 `pan` 為 `[-1.0, 1.0]`。
-- **錯誤處理模式**：所有引擎、儲存與匯出函式統一回傳判別聯集 `Result<T, AudioError>`（`{ ok: true; value: T } | { ok: false; error: AudioError }`），禁止空白 `catch {}`。
+- **檔案命名**：React 元件採 `PascalCase.tsx`；純邏輯、store、hooks、exporters 與型別採 `camelCase.ts`；單元測試置於 `__tests__/*.test.ts`。
+- **座標與單位**：所有投影片元素一律使用**邏輯畫布像素座標**（以 `16:9` `1920x1080` 為基準；`4:3` `1440x1080`、`9:16` `1080x1920`、`1:1` `1080x1080`），嚴禁儲存受視窗縮放影響的 CSS 螢幕像素。
+- **PPTX 單位換算**：匯出 `.pptx` 時統一透過 `pxToInches(px, slideWidthPx, slideWidthInches)` 純函數轉換，確保 16:9（`10 x 5.625 in`）與其他比例位置誤差 `< 1px`。
+- **錯誤處理模式**：所有引擎與匯出函式統一回傳判別聯集 `Result<T, SlidesError>`，禁止空白 `catch {}`。
 
 ## 5. Non-Negotiable Guardrails (Do's and Don'ts)
 
 **NEVER（嚴格禁止）**：
-- **NEVER** 引入 `FFmpeg.wasm` 或要求伺服器開啟 `COOP / COEP` 標頭。
-- **NEVER** 在主執行緒同步執行 MP3 編碼迴圈（必須在 `mp3Encoder.worker.ts` 以 `Transferable` 分塊執行，避免畫面卡死）。
-- **NEVER** 於每次 Split 片段時複製完整 `AudioBuffer`（必須以 `mediaAssetId` 參考計數共用解碼快取，避免 12 軌 30 分鐘專案爆記憶體）。
-- **NEVER** 在渲染波形 Canvas 時繪製整個 30 分鐘音軌（必須僅繪製可視視窗 `[viewportStartMs, viewportEndMs]` 的虛擬化 Peaks 區間）。
-- **NEVER** 破壞既有修圖工作室、15 項調色頁面或影片剪輯工作區的功能與資料契約。
+- **NEVER** 將螢幕縮放比例（`stageScale`）寫入元素的持久化座標 `x / y / width / height`。
+- **NEVER** 於匯出 PPTX 時把文字、表格或圖表壓扁成死圖片（文字盒、形狀、表格與圖表必須匯出為 PowerPoint／Google Slides 可編輯原生物件；毛玻璃卡轉為半透明可編輯圓角矩陣＋細亮邊框，影音轉為預覽佔位卡）。
+- **NEVER** 在未確認使用者輸入法組字結束（`isComposing === true`）時觸發快捷鍵（如 `Delete` / `Backspace` 刪除物件）。
+- **NEVER** 破壞既有修圖、15 項調色、SAM 2.1 去背、影片剪輯或音樂剪輯的任何現有功能與資料表。
 
 **ALWAYS（強制遵守）**：
-- **ALWAYS** 在動工前盤點既有 CA Studio 專案的 `StudioHubPage`、`WorkspaceShell`、`projectRepository` 與影片工作區 BGM 入口，確保無縫擴充為三模式。
-- **ALWAYS** 在預覽（`AudioContext`）與離線混音（`OfflineAudioContext`）共用同一份 DSP 節點建構函式 `scheduleTrackPlaybackGraph()`，確保所聽即所得。
-- **ALWAYS** 在退出音樂工作區或移除最後一個引用某 `mediaAssetId` 的片段時，釋放對應 `AudioBuffer`、關閉 `AudioContext` 並終止閒置 Worker。
-- **ALWAYS** 僅於通過 `docs/dev-plan/audio-studio/VERIFICATION.md` 對應 Done Gate（Exit Code `0`）後，才更新 `docs/dev-plan/audio-studio/TASKS.md` 核取方塊。
+- **ALWAYS** 在動工前盤點既有 CA Studio 專案的 `StudioHubPage`、`WorkspaceShell`、IndexedDB 版本與去背貼圖儲存位置。
+- **ALWAYS** 確保所有匯出流程支援進度回報與 `AbortSignal` 取消，並在結束後釋放暫時建立的離屏 DOM 與 ObjectURL。
+- **ALWAYS** 在進入全螢幕放映模式（Present Mode）時停止編輯控制框渲染，並於退出放映時自動暫停所有內嵌 `<video>` 與 `<audio>`。
+- **ALWAYS** 僅於通過 `docs/dev-plan/slides-studio/VERIFICATION.md` 對應 Done Gate（Exit Code `0`）後，才更新 `docs/dev-plan/slides-studio/TASKS.md` 核取方塊。
 
 ## 6. Agent Execution & Verification Protocol (Antigravity-Specific)
 
-1. 啟動後立即進入 `/plan` 模式，產出 **Phase 0 與 Phase 1** 的 Implementation Plan Artifact 後**停止並等待使用者回覆 `Proceed`**，嚴禁未審核即修改檔案。
-2. 嚴格依照 `docs/dev-plan/audio-studio/TASKS.md` 依賴順序執行；僅對 `[PARALLEL-SAFE: Group X]` 且檔案不重疊的任務派發平行 Subagent。
-3. 每個 Phase 結束須於 Terminal 執行 `docs/dev-plan/audio-studio/VERIFICATION.md` 對應指令並確認 Exit Code `0`。
-4. UI 變更必須透過 Antigravity Browser 於 Desktop（`1440x900`）、Tablet（`768x1024`）與 Mobile（`390x844`）視口驗收且 Console 零錯誤。
+1. 嚴格依照 `docs/dev-plan/slides-studio/TASKS.md` 依賴順序執行；僅對 `[PARALLEL-SAFE: Group X]` 且檔案不重疊的任務派發平行 Subagent。
+2. 每個 Phase 結束須於 Terminal 執行 `docs/dev-plan/slides-studio/VERIFICATION.md` 對應指令並確認 Exit Code `0`。
+3. UI 變更必須透過 Antigravity Browser 於 Desktop（`1440x900`）、Tablet（`768x1024`）與 Mobile（`390x844`）視口驗收且 Console 零錯誤。
 
 ## 7. Essential Commands Quick Reference
 
 ```bash
-# 安裝依賴（含核准之 @breezystack/lamejs）
+# 安裝依賴（含核准之 pptxgenjs, jspdf, html-to-image, jszip）
 npm install
 
 # 啟動開發伺服器（供 Antigravity Browser 驗證）
@@ -83,8 +86,8 @@ npx tsc --noEmit
 # 程式碼規範檢查
 npm run lint
 
-# 執行 Audio 與 Hub 模組單元測試
-npx vitest run src/features/audio src/features/hub
+# 執行 Slides 與 Hub 模組單元測試
+npx vitest run src/features/slides src/features/hub
 
 # 正式建置驗證
 npm run build

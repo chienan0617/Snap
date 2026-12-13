@@ -338,19 +338,21 @@ export function AudioMultiTrackTimeline({
           </div>
 
           {/* Signature Slender Crimson Playhead Needle spanning Ruler + All Tracks */}
-          <div
-            aria-hidden="true"
-            style={{ transform: `translate3d(${playheadLeftPx}px, 0, 0)` }}
-            className="absolute top-0 bottom-0 left-0 w-px bg-[#EF4444] z-30 pointer-events-none will-change-transform"
-          >
-            <span className="absolute top-0 left-1/2 -translate-x-1/2 w-2.5 h-2.5 rounded-b-sm bg-[#EF4444] shadow-[0_2px_8px_rgba(239,68,68,0.55)]" />
-          </div>
+          {clips.length > 0 && (
+            <div
+              aria-hidden="true"
+              style={{ transform: `translate3d(${playheadLeftPx}px, 0, 0)` }}
+              className="absolute top-0 bottom-0 left-0 w-px bg-[#EF4444] z-30 pointer-events-none will-change-transform"
+            >
+              <span className="absolute top-0 left-1/2 -translate-x-1/2 w-2.5 h-2.5 rounded-b-sm bg-[#EF4444] shadow-[0_2px_8px_rgba(239,68,68,0.55)]" />
+            </div>
+          )}
         </div>
       </div>
 
       {/* Empty Stage Dropzone Overlay when zero clips exist */}
       {clips.length === 0 && (
-        <div className="pointer-events-none absolute inset-x-0 bottom-4 top-28 sm:top-32 flex items-center justify-center p-4 z-20">
+        <div className="pointer-events-none absolute inset-x-0 bottom-4 top-28 sm:top-32 flex items-center justify-center p-4 z-30">
           <div className="pointer-events-auto max-w-md w-full rounded-2xl glass-panel p-6 text-center space-y-4">
             <div className="w-12 h-12 rounded-2xl bg-white/[0.06] border border-white/14 flex items-center justify-center mx-auto text-[#F4F5F7]">
               <AudioLines className="w-6 h-6" strokeWidth={1.6} aria-hidden="true" />

@@ -12,6 +12,7 @@ import {
   type RenderedExportResult,
 } from '../../engine/exportPipeline';
 import { getCachedImage, loadImageElement } from '../../engine/imageLoader';
+import { createWatermarkPayload } from '../../platform/watermark';
 import { debugLogger, extractErrorInfo } from '../../services/debugLogger';
 import { useEditorStore } from '../../store/useEditorStore';
 
@@ -99,8 +100,9 @@ export function ExportModal() {
     if (!result || busyAction) return;
     setBusyAction(true);
     try {
-      const blob = await exportCanvasToBlob(result.canvas, 'png');
-      const filename = buildExportFileName(doc.photoName, 'png');
+      const watermark = createWatermarkPayload('photo');
+      const blob = await exportCanvasToBlob(result.canvas, 'png', watermark);
+      const filename = buildExportFileName(doc.photoName, 'png', watermark.hexId);
       triggerBlobDownload(blob, filename);
       showToast(COPY.toasts.downloaded, 'success');
     } catch {
@@ -133,8 +135,9 @@ export function ExportModal() {
     if (!result || busyAction) return;
     setBusyAction(true);
     try {
-      const blob = await exportCanvasToBlob(result.canvas, 'png');
-      const filename = buildExportFileName(doc.photoName, 'png');
+      const watermark = createWatermarkPayload('photo');
+      const blob = await exportCanvasToBlob(result.canvas, 'png', watermark);
+      const filename = buildExportFileName(doc.photoName, 'png', watermark.hexId);
       await shareBlobViaWebShare(blob, filename);
       showToast(COPY.toasts.shared, 'success');
     } catch (err) {

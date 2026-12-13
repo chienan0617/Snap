@@ -3,6 +3,16 @@ import {
   FileSystemWritableFileStreamTarget,
   Muxer,
 } from 'mp4-muxer';
+import { formatExportFileNameWithHex } from '../../../platform/exportFileName';
+import {
+  buildMp4WatermarkFreeBox,
+  createWatermarkPayload,
+  embedAudioSpreadWatermark,
+  embedCanvasDctWatermark,
+  embedMp4WatermarkBlob,
+  embedWebmWatermarkBlob,
+  type WatermarkPayload,
+} from '../../../platform/watermark';
 import {
   DEFAULT_AUDIO_BITRATE_BPS,
   DEFAULT_VIDEO_BITRATE_BPS,
@@ -19,7 +29,15 @@ import type {
   VideoProjectPayload,
 } from '../types/video.types';
 import { mediaStorage, type MediaStorageService } from './mediaStorage';
-import { clampSpeed, clampVolume, computeTotalDurationMs, validateTimelineDuration } from './timelineMath';
+import { hasActiveSpeedCurve, sampleSpeedCurveOverTimeline } from './speedCurveMath';
+import {
+  clampFadeMs,
+  clampSpeed,
+  clampVolume,
+  computeTotalDurationMs,
+  getClipEffectiveDurationMs,
+  validateTimelineDuration,
+} from './timelineMath';
 import { VideoPlaybackEngine } from './videoPlaybackEngine';
 
 const AUDIO_SAMPLE_RATE = 48_000;
@@ -39,10 +57,19 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-function buildExportFileName(extension: 'mp4' | 'webm'): string {
-  const stamp = new Date().toISOString().slice(0, 10).replace(/-/g, '');
-  const time = new Date().toTimeString().slice(0, 8).replace(/:/g, '');
-  return `ca-studio-video-${stamp}-${time}.${extension}`;
+export function buildExportFileName(extension: 'mp4' | 'webm', hexId?: string): string {
+  const now = new Date();
+  const stamp = now.toISOString().slice(0, 10).replace(/-/g, '');
+  const time = now.toTimeString().slice(0, 8).replace(/:/g, '');
+  return formatExportFileNameWithHex(`ca-studio-video-${stamp}-${time}`, extension, hexId);
+}
+
+function applyAudioWatermarkInPlace(audioBuffer: AudioBuffer, payload: WatermarkPayload): void {
+  const channels: Float32Array[] = [];
+  for (let ch = 0; ch < audioBuffer.numberOfChannels; ch += 1) {
+    channels.push(audioBuffer.getChannelData(ch));
+  }
+  embedAudioSpreadWatermark(channels, audioBuffer.sampleRate, payload);
 }
 
 async function resolveSupportedH264Config(
@@ -166,7 +193,14 @@ export class VideoExportEngine {
     const activeAudioClips = payload.audioClips.filter(
       (a) => a.sourceType === 'local' && !a.muted && clampVolume(a.volume) > 0,
     );
-    if (activeVideoClips.length === 0 && activeAudioClips.length === 0) {
+    const activePipVideoClips = payload.pipTracks.filter(
+      (p) => p.mediaKind === 'video' && !p.muted && clampVolume(p.volume) > 0,
+    );
+    if (
+      activeVideoClips.length === 0 &&
+      activeAudioClips.length === 0 &&
+      activePipVideoClips.length === 0
+    ) {
       return null;
     }
 
@@ -202,11 +236,10 @@ export class VideoExportEngine {
 
       const source = offlineCtx.createBufferSource();
       source.buffer = buffer;
-      const speed = clampSpeed(clip.speed);
-      source.playbackRate.value = speed;
 
       const gain = offlineCtx.createGain();
-      gain.gain.value = clampVolume(clip.volume);
+      const baseGain = clampVolume(clip.volume);
+      gain.gain.value = baseGain;
 
       source.connect(gain);
       gain.connect(offlineCtx.destination);
@@ -214,8 +247,36 @@ export class VideoExportEngine {
       const whenSec = Math.max(0, clip.timelineStartMs / 1000);
       const offsetSec = Math.max(0, clip.trimStartMs / 1000);
       const sourceSpanSec = Math.max(0.01, (clip.trimEndMs - clip.trimStartMs) / 1000);
+      const effDurSec = Math.max(0.02, getClipEffectiveDurationMs(clip) / 1000);
+
       if (offsetSec < buffer.duration) {
-        source.start(whenSec, offsetSec, Math.min(sourceSpanSec, buffer.duration - offsetSec));
+        const fadeInSec = Math.min(effDurSec * 0.5, clampFadeMs(clip.fadeInMs) / 1000);
+        const fadeOutSec = Math.min(effDurSec * 0.5, clampFadeMs(clip.fadeOutMs) / 1000);
+        if (fadeInSec > 0 || fadeOutSec > 0) {
+          gain.gain.setValueAtTime(fadeInSec > 0 ? 0 : baseGain, whenSec);
+          if (fadeInSec > 0) {
+            gain.gain.linearRampToValueAtTime(baseGain, whenSec + fadeInSec);
+          }
+          if (fadeOutSec > 0) {
+            gain.gain.setValueAtTime(baseGain, Math.max(whenSec + fadeInSec, whenSec + effDurSec - fadeOutSec));
+            gain.gain.linearRampToValueAtTime(0, whenSec + effDurSec);
+          }
+        }
+
+        if (hasActiveSpeedCurve(clip)) {
+          const rateCurve = sampleSpeedCurveOverTimeline(clip, 128);
+          try {
+            source.playbackRate.setValueCurveAtTime(rateCurve, whenSec, effDurSec);
+          } catch {
+            source.playbackRate.value = clampSpeed(clip.speed);
+          }
+          source.start(whenSec, offsetSec);
+          source.stop(whenSec + effDurSec);
+        } else {
+          const speed = clampSpeed(clip.speed);
+          source.playbackRate.value = speed;
+          source.start(whenSec, offsetSec, Math.min(sourceSpanSec, buffer.duration - offsetSec));
+        }
         scheduledCount += 1;
       }
     }
@@ -228,7 +289,8 @@ export class VideoExportEngine {
       const source = offlineCtx.createBufferSource();
       source.buffer = buffer;
       const gain = offlineCtx.createGain();
-      gain.gain.value = clampVolume(bgm.volume);
+      const baseGain = clampVolume(bgm.volume);
+      gain.gain.value = baseGain;
 
       source.connect(gain);
       gain.connect(offlineCtx.destination);
@@ -242,7 +304,46 @@ export class VideoExportEngine {
       );
 
       if (offsetSec < buffer.duration && clipDurSec > 0) {
-        source.start(whenSec, offsetSec, Math.min(clipDurSec, buffer.duration - offsetSec));
+        const playDurSec = Math.min(clipDurSec, buffer.duration - offsetSec);
+        const fadeInSec = Math.min(playDurSec * 0.5, clampFadeMs(bgm.fadeInMs) / 1000);
+        const fadeOutSec = Math.min(playDurSec * 0.5, clampFadeMs(bgm.fadeOutMs) / 1000);
+        if (fadeInSec > 0 || fadeOutSec > 0) {
+          gain.gain.setValueAtTime(fadeInSec > 0 ? 0 : baseGain, whenSec);
+          if (fadeInSec > 0) {
+            gain.gain.linearRampToValueAtTime(baseGain, whenSec + fadeInSec);
+          }
+          if (fadeOutSec > 0) {
+            gain.gain.setValueAtTime(baseGain, Math.max(whenSec + fadeInSec, whenSec + playDurSec - fadeOutSec));
+            gain.gain.linearRampToValueAtTime(0, whenSec + playDurSec);
+          }
+        }
+        source.start(whenSec, offsetSec, playDurSec);
+        scheduledCount += 1;
+      }
+    }
+
+    for (const pip of activePipVideoClips) {
+      if (signal.aborted) return null;
+      const buffer = await decodeAsset(pip.mediaAssetId);
+      if (!buffer) continue;
+
+      const source = offlineCtx.createBufferSource();
+      source.buffer = buffer;
+      const gain = offlineCtx.createGain();
+      gain.gain.value = clampVolume(pip.volume);
+
+      source.connect(gain);
+      gain.connect(offlineCtx.destination);
+
+      const whenSec = Math.max(0, pip.startMs / 1000);
+      const offsetSec = Math.max(0, pip.trimStartMs / 1000);
+      const remainingProjectSec = Math.max(0, totalDurationMs / 1000 - whenSec);
+      const spanSec = Math.min(
+        remainingProjectSec,
+        Math.max(0.01, (pip.endMs - pip.startMs) / 1000),
+      );
+      if (offsetSec < buffer.duration && spanSec > 0) {
+        source.start(whenSec, offsetSec, Math.min(spanSec, buffer.duration - offsetSec));
         scheduledCount += 1;
       }
     }
@@ -304,6 +405,7 @@ export class VideoExportEngine {
     height: number,
     options: VideoExportOptions,
     startedAt: number,
+    invisibleWatermark: WatermarkPayload,
   ): Promise<Result<VideoExportResult, VideoError>> {
     const videoBitrate =
       options.videoBitrateBps ?? DEFAULT_VIDEO_BITRATE_BPS[options.resolution];
@@ -401,8 +503,9 @@ export class VideoExportEngine {
       playbackEngine.mount(offscreenCanvas);
       await playbackEngine.syncProject(projectId, exportPayload);
 
-      // Encode mixed audio track first (fast non-real-time)
+      // Encode mixed audio track first (fast non-real-time) with Layer 1 audio watermark
       if (audioEncoder && mixedAudio) {
+        applyAudioWatermarkInPlace(mixedAudio, invisibleWatermark);
         await this.encodeMixedAudioTrack(mixedAudio, audioEncoder, options.signal);
         if (options.signal.aborted) {
           return makeError('EXPORT_ABORTED', '已取消匯出。', true);
@@ -440,6 +543,15 @@ export class VideoExportEngine {
           return makeError('EXPORT_ABORTED', '已取消匯出。', true);
         }
 
+        // Layer 1: Embed imperceptible DCT watermark on opening frames, every keyframe, and closing frame
+        if (
+          frameIdx <= 2 ||
+          frameIdx % keyFrameInterval === 0 ||
+          frameIdx === totalFrames - 1
+        ) {
+          embedCanvasDctWatermark(offscreenCanvas, invisibleWatermark);
+        }
+
         const timestampUs = frameIdx * frameDurationUs;
         const videoFrame = new VideoFrame(offscreenCanvas, {
           timestamp: timestampUs,
@@ -467,12 +579,20 @@ export class VideoExportEngine {
 
       muxer.finalize();
       if (options.writableStream) {
+        // Layer 2: Append spec-compliant ISO BMFF free box carrying signed watermark tag
+        const freeBox = buildMp4WatermarkFreeBox(invisibleWatermark);
+        const copy = new Uint8Array(freeBox.byteLength);
+        copy.set(freeBox);
+        await options.writableStream.write(copy.buffer);
         await options.writableStream.close();
       }
       options.onProgress(100, 'muxing');
 
       const blob = bufferTarget
-        ? new Blob([bufferTarget.buffer], { type: 'video/mp4' })
+        ? await embedMp4WatermarkBlob(
+            new Blob([bufferTarget.buffer], { type: 'video/mp4' }),
+            invisibleWatermark,
+          )
         : null;
 
       return {
@@ -480,7 +600,7 @@ export class VideoExportEngine {
         value: {
           blob,
           mimeType: 'video/mp4',
-          fileName: buildExportFileName('mp4'),
+          fileName: buildExportFileName('mp4', invisibleWatermark.hexId),
           backendUsed: 'webcodecs',
           elapsedMs: Math.max(1, Math.round(performance.now() - startedAt)),
         },
@@ -521,6 +641,7 @@ export class VideoExportEngine {
     height: number,
     options: VideoExportOptions,
     startedAt: number,
+    invisibleWatermark: WatermarkPayload,
   ): Promise<Result<VideoExportResult, VideoError>> {
     if (typeof MediaRecorder === 'undefined' || typeof document === 'undefined') {
       return makeError(
@@ -562,6 +683,7 @@ export class VideoExportEngine {
 
       let audioSource: AudioBufferSourceNode | null = null;
       if (mixedAudio && typeof AudioContext !== 'undefined') {
+        applyAudioWatermarkInPlace(mixedAudio, invisibleWatermark);
         liveAudioCtx = new AudioContext({ sampleRate: AUDIO_SAMPLE_RATE });
         const dest = liveAudioCtx.createMediaStreamDestination();
         audioSource = liveAudioCtx.createBufferSource();
@@ -608,11 +730,19 @@ export class VideoExportEngine {
 
       const frameMs = 1000 / options.fps;
       const startClock = performance.now();
+      let recordedFrameCount = 0;
+      let lastWatermarkElapsedMs = -2000;
 
       while (!options.signal.aborted) {
         const elapsed = performance.now() - startClock;
         const clampedMs = Math.min(totalDurationMs, Math.round(elapsed));
         await playbackEngine.seekAndCompositeOffscreen(recordCanvas, clampedMs, exportPayload);
+
+        if (recordedFrameCount < 3 || elapsed - lastWatermarkElapsedMs >= 2000) {
+          embedCanvasDctWatermark(recordCanvas, invisibleWatermark);
+          lastWatermarkElapsedMs = elapsed;
+        }
+        recordedFrameCount += 1;
 
         const pct = 12 + Math.round((clampedMs / Math.max(1, totalDurationMs)) * 84);
         options.onProgress(Math.min(96, pct), 'video');
@@ -632,13 +762,17 @@ export class VideoExportEngine {
       }
 
       options.onProgress(100, 'muxing');
-      const blob = new Blob(chunks, { type: container });
+      const rawBlob = new Blob(chunks, { type: container });
+      const blob =
+        ext === 'mp4'
+          ? await embedMp4WatermarkBlob(rawBlob, invisibleWatermark)
+          : await embedWebmWatermarkBlob(rawBlob, invisibleWatermark);
       return {
         ok: true,
         value: {
           blob,
           mimeType: container,
-          fileName: buildExportFileName(ext),
+          fileName: buildExportFileName(ext, invisibleWatermark.hexId),
           backendUsed: 'mediarecorder',
           elapsedMs: Math.max(1, Math.round(performance.now() - startedAt)),
         },
@@ -697,6 +831,7 @@ export class VideoExportEngine {
       ...payload,
       watermarkEnabled: options.watermarkEnabled,
     };
+    const invisibleWatermark = createWatermarkPayload('video', options.watermarkHexId);
 
     if (this.checkWebCodecs()) {
       const wcRes = await this.exportViaWebCodecs(
@@ -707,6 +842,7 @@ export class VideoExportEngine {
         height,
         options,
         startedAt,
+        invisibleWatermark,
       );
       if (wcRes.ok || wcRes.error.code !== 'WEBCODECS_UNAVAILABLE') {
         return wcRes;
@@ -722,6 +858,7 @@ export class VideoExportEngine {
       height,
       options,
       startedAt,
+      invisibleWatermark,
     );
   }
 }

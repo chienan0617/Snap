@@ -13,8 +13,8 @@ export const PROJECTS_STORE_NAME = 'projects';
 export const MEDIA_FALLBACK_STORE_NAME = 'media_blobs_fallback';
 export const SHARED_BGM_STORE_NAME = 'shared_bgm';
 
-const VALID_KINDS = new Set<ProjectKind>(['photo', 'video', 'audio']);
-const VALID_RATIOS = new Set<HubAspectRatioId>(['9:16', '16:9', '4:5', '1:1', 'original']);
+const VALID_KINDS = new Set<ProjectKind>(['photo', 'video', 'audio', 'slides']);
+const VALID_RATIOS = new Set<HubAspectRatioId>(['9:16', '16:9', '4:5', '4:3', '1:1', 'original']);
 
 export interface PhotoDraftsBridge {
   listDrafts(): Promise<DraftMetadata[]>;
@@ -124,7 +124,7 @@ function toMetaOnly(record: StudioProjectMeta): StudioProjectMeta {
     kind: record.kind,
     title: record.title.trim() || '未命名作品',
     thumbnailDataUrl: record.thumbnailDataUrl,
-    durationMs: record.kind === 'photo' ? null : record.durationMs,
+    durationMs: record.kind === 'photo' || record.kind === 'slides' ? null : record.durationMs,
     aspectRatio: record.aspectRatio,
     createdAt: record.createdAt,
     updatedAt: record.updatedAt,
@@ -137,6 +137,14 @@ function toMetaOnly(record: StudioProjectMeta): StudioProjectMeta {
     record.trackCount > 0
   ) {
     base.trackCount = Math.round(record.trackCount);
+  }
+  if (
+    record.kind === 'slides' &&
+    typeof record.slideCount === 'number' &&
+    Number.isFinite(record.slideCount) &&
+    record.slideCount > 0
+  ) {
+    base.slideCount = Math.round(record.slideCount);
   }
   return base;
 }

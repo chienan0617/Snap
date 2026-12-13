@@ -206,7 +206,7 @@ export function AudioStudioPage({
           key={toast.id}
           role="status"
           aria-live="polite"
-          className={`fixed top-16 left-1/2 z-50 px-4 py-2 rounded-full glass-bar text-xs font-medium text-[#F4F5F7] max-w-[92vw] animate-toast-in pointer-events-none ${
+          className={`fixed top-[108px] left-1/2 z-50 px-4 py-2 rounded-full glass-bar text-xs font-medium text-[#F4F5F7] max-w-[92vw] animate-toast-in pointer-events-none ${
             toast.tone === 'error' ? 'border-[#EF4444]/45 text-[#FECACA]' : ''
           }`}
         >

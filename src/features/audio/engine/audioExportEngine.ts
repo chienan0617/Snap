@@ -1,7 +1,15 @@
+import { formatExportFileNameWithHex } from '../../../platform/exportFileName';
+import {
+  cloneAndWatermarkAudioChannels,
+  createWatermarkPayload,
+  embedMp3WatermarkBlob,
+  embedWavWatermarkBuffer,
+} from '../../../platform/watermark';
 import { MAX_AUDIO_DURATION_MS } from '../constants/audioConfig';
 import type {
   AudioError,
   AudioErrorCode,
+  AudioExportFormat,
   AudioExportOptions,
   AudioExportResult,
   AudioProjectPayload,
@@ -42,6 +50,10 @@ function sanitizeBaseFileName(raw: string): string {
   return cleaned || 'ca-studio-audio';
 }
 
+export function buildAudioExportFileName(raw: string, format: AudioExportFormat): string {
+  return formatExportFileNameWithHex(sanitizeBaseFileName(raw), format);
+}
+
 function float32ToInt16(channel: Float32Array): Int16Array {
   const out = new Int16Array(channel.length);
   for (let i = 0; i < channel.length; i += 1) {
@@ -67,7 +79,8 @@ export class AudioExportEngine {
   }
 
   private encodeMp3InWorker(
-    renderedBuffer: AudioBuffer,
+    channelsData: readonly Float32Array[],
+    sampleRate: number,
     options: AudioExportOptions,
   ): Promise<Result<Blob, AudioError>> {
     return new Promise((resolve) => {
@@ -87,9 +100,9 @@ export class AudioExportEngine {
         return;
       }
 
-      const channels: 1 | 2 = renderedBuffer.numberOfChannels >= 2 ? 2 : 1;
-      const leftPcm = float32ToInt16(renderedBuffer.getChannelData(0));
-      const rightPcm = channels === 2 ? float32ToInt16(renderedBuffer.getChannelData(1)) : null;
+      const channels: 1 | 2 = channelsData.length >= 2 ? 2 : 1;
+      const leftPcm = float32ToInt16(channelsData[0]);
+      const rightPcm = channels === 2 ? float32ToInt16(channelsData[1]) : null;
 
       let worker: Worker;
       try {
@@ -163,7 +176,7 @@ export class AudioExportEngine {
         type: 'ENCODE',
         jobId,
         channels,
-        sampleRate: renderedBuffer.sampleRate,
+        sampleRate,
         bitrateKbps: options.mp3BitrateKbps,
         leftPcm,
         rightPcm,
@@ -228,23 +241,41 @@ export class AudioExportEngine {
     options.onProgress(35, 'encoding');
 
     const baseName = sanitizeBaseFileName(options.fileName);
+    const watermark = createWatermarkPayload('audio');
+    const { channels: watermarkedChannels } = cloneAndWatermarkAudioChannels(
+      renderedBuffer,
+      watermark,
+    );
+    const watermarkedBufferLike = {
+      numberOfChannels: watermarkedChannels.length,
+      sampleRate: renderedBuffer.sampleRate,
+      length: renderedBuffer.length,
+      duration: renderedBuffer.duration,
+      getChannelData: (ch: number) => watermarkedChannels[ch] ?? watermarkedChannels[0],
+    };
+
     let outputBlob: Blob;
     let outputFileName: string;
     let mimeType: 'audio/wav' | 'audio/mpeg';
 
     if (options.format === 'wav') {
-      const wavBuffer = encodeAudioBufferToWav(renderedBuffer);
-      outputBlob = new Blob([wavBuffer], { type: 'audio/wav' });
-      outputFileName = `${baseName}.wav`;
+      const rawWavBuffer = encodeAudioBufferToWav(watermarkedBufferLike);
+      const taggedWavBuffer = embedWavWatermarkBuffer(rawWavBuffer, watermark);
+      outputBlob = new Blob([taggedWavBuffer], { type: 'audio/wav' });
+      outputFileName = formatExportFileNameWithHex(baseName, 'wav', watermark.hexId);
       mimeType = 'audio/wav';
       options.onProgress(90, 'encoding');
     } else {
-      const mp3Res = await this.encodeMp3InWorker(renderedBuffer, options);
+      const mp3Res = await this.encodeMp3InWorker(
+        watermarkedChannels,
+        renderedBuffer.sampleRate,
+        options,
+      );
       if (!mp3Res.ok) {
         return mp3Res;
       }
-      outputBlob = mp3Res.value;
-      outputFileName = `${baseName}.mp3`;
+      outputBlob = await embedMp3WatermarkBlob(mp3Res.value, watermark);
+      outputFileName = formatExportFileNameWithHex(baseName, 'mp3', watermark.hexId);
       mimeType = 'audio/mpeg';
     }
 

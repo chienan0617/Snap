@@ -1,4 +1,5 @@
 import {
+  Suspense,
   useCallback,
   useEffect,
   useMemo,
@@ -7,6 +8,8 @@ import {
   type ChangeEvent,
   type JSX,
 } from 'react';
+import { LazyStickerCutoutModal, type StickerResult } from '../../../addons/sticker-cutout';
+import { triggerBlobDownload } from '../../../engine/exportPipeline';
 import { buildStyleFilterPassParams } from '../../../engine/filterPipeline';
 import {
   AdjustmentOverlay,
@@ -18,10 +21,11 @@ import { VideoPlaybackEngine } from '../engine/videoPlaybackEngine';
 import { useVideoMediaActions } from '../hooks/useVideoMediaActions';
 import { useVideoPlayback } from '../hooks/useVideoPlayback';
 import { cancelPendingVideoAutoSave, useVideoStore } from '../store/useVideoStore';
+import type { VideoToolTab } from '../types/video.types';
 import { VideoExportModal } from './VideoExportModal';
 import { VideoPreviewStage } from './VideoPreviewStage';
 import { VideoTimeline } from './VideoTimeline';
-import { VideoToolDock } from './VideoToolDock';
+import { VideoDesktopToolRail, VideoToolDock } from './VideoToolDock';
 import { VideoTopBar } from './VideoTopBar';
 
 interface VideoStudioPageProps {
@@ -56,6 +60,14 @@ export function VideoStudioPage({
   const isMobile = useIsCompactVideoLayout();
   const [exportModalOpen, setExportModalOpen] = useState(false);
   const [adjustmentChromeHidden, setAdjustmentChromeHidden] = useState(false);
+  const [activeTab, setActiveTab] = useState<VideoToolTab>(
+    initialToolHint === 'bgm-shared' ? 'music' : 'edit',
+  );
+  const [mobileDrawerOpen, setMobileDrawerOpen] = useState(
+    initialToolHint === 'bgm-shared',
+  );
+  const [mobileSheetHeightPx, setMobileSheetHeightPx] = useState(248);
+  const [cutoutSourceBlob, setCutoutSourceBlob] = useState<Blob | null>(null);
 
   const toast = useVideoStore((s) => s.toast);
   const clearToast = useVideoStore((s) => s.clearToast);
@@ -64,16 +76,49 @@ export function VideoStudioPage({
   const videoInputRef = useRef<HTMLInputElement | null>(null);
   const audioInputRef = useRef<HTMLInputElement | null>(null);
   const stickerInputRef = useRef<HTMLInputElement | null>(null);
-  const [engineInstance] = useState(() => new VideoPlaybackEngine());
-  const engineRef = useRef<VideoPlaybackEngine | null>(engineInstance);
+  const cutoutPhotoInputRef = useRef<HTMLInputElement | null>(null);
+  const pipVideoInputRef = useRef<HTMLInputElement | null>(null);
+  const pipImageInputRef = useRef<HTMLInputElement | null>(null);
+
+  const engine = useMemo(() => {
+    void projectId;
+    return new VideoPlaybackEngine();
+  }, [projectId]);
+  const engineRef = useRef<VideoPlaybackEngine | null>(null);
+
+  // StrictMode-safe VideoPlaybackEngine lifecycle: activate on mount, dispose cleanly on unmount
+  useEffect(() => {
+    engine.activate();
+    engineRef.current = engine;
+
+    return () => {
+      if (engineRef.current === engine) {
+        engineRef.current = null;
+      }
+      engine.dispose();
+    };
+  }, [engine]);
+
+  useEffect(() => {
+    if (initialToolHint === 'bgm-shared') {
+      onConsumeToolHint?.();
+    }
+  }, [initialToolHint, onConsumeToolHint]);
 
   const {
     isImporting,
     cutoutStickers,
     sharedBgmList,
+    vaultPhotos,
     importSharedBgm,
     deleteSharedBgm,
     readSharedBgmBlobUrl,
+    importBuiltinAudioPreset,
+    importPipVideoFile,
+    importPipImageFile,
+    importPipFromVaultPhoto,
+    saveCutoutToSharedLibrary,
+    deleteCutoutFromSharedLibrary,
     loadOrInitVideoProject,
     readStickerImageFileAsDataUrl,
     importVideoFiles,
@@ -97,17 +142,40 @@ export function VideoStudioPage({
     return () => {
       cancelled = true;
       cancelPendingVideoAutoSave();
-      const eng = engineRef.current;
-      if (eng) {
-        eng.dispose();
-        engineRef.current = null;
-      }
     };
   }, [loadOrInitVideoProject, projectId]);
 
-  const { seekTo, togglePlay, stepFrame } = useVideoPlayback({
-    engineRef,
-    disabled: exportModalOpen || adjustmentChromeHidden,
+  // On desktop, automatically follow timeline selection changes to the relevant inspector tab
+  useEffect(() => {
+    if (isMobile) return;
+    let lastKey = '';
+    return useVideoStore.subscribe((state) => {
+      const sel = state.selectedItem;
+      if (!sel) return;
+      const key = `${sel.kind}:${sel.id}`;
+      if (key === lastKey) return;
+      lastKey = key;
+
+      if (sel.kind === 'audio') {
+        setActiveTab('music');
+      } else if (sel.kind === 'pip') {
+        setActiveTab('pip');
+      } else if (sel.kind === 'effect') {
+        setActiveTab('effects');
+      } else if (sel.kind === 'subtitle') {
+        setActiveTab('subtitles');
+      } else if (sel.kind === 'overlay') {
+        const ov = state.payload.overlays.find((o) => o.id === sel.id);
+        if (ov) {
+          setActiveTab(ov.kind === 'text' ? 'text' : 'sticker');
+        }
+      }
+    });
+  }, [isMobile]);
+
+  const { seekTo, togglePlay, stepFrame, jumpToAdjacentCutOrMarker } = useVideoPlayback({
+    engine,
+    disabled: exportModalOpen || adjustmentChromeHidden || Boolean(cutoutSourceBlob),
   });
 
   // Auto-dismiss toasts
@@ -163,6 +231,25 @@ export function VideoStudioPage({
     });
   }, [isMobile, showToast]);
 
+  const handleCaptureSnapshot = useCallback(async () => {
+    const eng = engineRef.current;
+    if (!eng) return;
+    const dataUrl = eng.captureCurrentFramePngDataUrl();
+    if (!dataUrl) {
+      showToast('目前無法擷取畫面影格。', 'error');
+      return;
+    }
+    try {
+      const res = await fetch(dataUrl);
+      const blob = await res.blob();
+      const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+      triggerBlobDownload(blob, `ca-studio-frame-${stamp}.png`);
+      showToast('已下載目前影格 PNG', 'success');
+    } catch {
+      showToast('擷取影格失敗。', 'error');
+    }
+  }, [showToast]);
+
   const handleBackToHub = useCallback(async () => {
     useVideoStore.getState().setIsPlaying(false);
     const eng = engineRef.current;
@@ -188,6 +275,65 @@ export function VideoStudioPage({
     e.target.value = '';
   };
 
+  const handlePipVideoInputChange = (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) void importPipVideoFile(file);
+    e.target.value = '';
+  };
+
+  const handlePipImageInputChange = (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) void importPipImageFile(file);
+    e.target.value = '';
+  };
+
+  const handleCutoutPhotoInputChange = (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    useVideoStore.getState().setIsPlaying(false);
+    setCutoutSourceBlob(file);
+  };
+
+  const handleCutoutStickerCreated = useCallback(
+    async (result: StickerResult) => {
+      await saveCutoutToSharedLibrary(result);
+      const st = useVideoStore.getState();
+      const startMs = Math.min(st.currentTimeMs, Math.max(0, st.totalDurationMs - 500));
+      const endMs = Math.min(Math.max(st.totalDurationMs, 3000), startMs + 2500);
+      st.addOverlay({
+        id: `stk_${Date.now().toString(36)}`,
+        kind: 'sticker',
+        startMs,
+        endMs,
+        x: 0.5,
+        y: 0.5,
+        scale: 1,
+        rotationDeg: 0,
+        opacity: 1,
+        enterAnimation: 'pop',
+        exitAnimation: 'fade',
+        payload: {
+          type: 'sticker',
+          imageUrl: result.dataUrl,
+          label: '去背貼圖',
+        },
+      });
+      setCutoutSourceBlob(null);
+      showToast('已收藏至共用貼圖庫並加入影片時間軸', 'success');
+    },
+    [saveCutoutToSharedLibrary, showToast],
+  );
+
+  const handleCutoutSaveOnly = useCallback(
+    async (result: StickerResult) => {
+      await saveCutoutToSharedLibrary(result);
+      setCutoutSourceBlob(null);
+      showToast('已收藏至修圖／影片共用去背貼圖庫', 'success');
+    },
+    [saveCutoutToSharedLibrary, showToast],
+  );
+
   const handleStickerInputChange = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
@@ -210,6 +356,8 @@ export function VideoStudioPage({
       scale: 1,
       rotationDeg: 0,
       opacity: 1,
+      enterAnimation: 'pop',
+      exitAnimation: 'fade',
       payload: {
         type: 'sticker',
         imageUrl: dataUrl,
@@ -217,6 +365,38 @@ export function VideoStudioPage({
       },
     });
     showToast('已加入貼圖至時間軸', 'success');
+  };
+
+  const dockCommonProps = {
+    activeTab,
+    mobileDrawerOpen,
+    onChangeActiveTab: setActiveTab,
+    onChangeMobileDrawerOpen: setMobileDrawerOpen,
+    mobileSheetHeightPx,
+    mobileSheetMinHeightPx: 176,
+    mobileSheetMaxHeightPx: 360,
+    onChangeMobileSheetHeightPx: setMobileSheetHeightPx,
+    musicInitialSubTab:
+      initialToolHint === 'bgm-shared' ? ('shared' as const) : ('local' as const),
+    isImporting,
+    cutoutStickers,
+    sharedBgmList,
+    vaultPhotos,
+    onSelectSharedBgm: (rec: (typeof sharedBgmList)[number]) => void importSharedBgm(rec),
+    onDeleteSharedBgm: (id: string) => void deleteSharedBgm(id),
+    onReadSharedBgmUrl: readSharedBgmBlobUrl,
+    onImportBuiltinPreset: (presetId: string) => void importBuiltinAudioPreset(presetId),
+    onRequestImportVideo: () => videoInputRef.current?.click(),
+    onRequestImportAudio: () => audioInputRef.current?.click(),
+    onRequestImportPipVideo: () => pipVideoInputRef.current?.click(),
+    onRequestImportPipImage: () => pipImageInputRef.current?.click(),
+    onSelectVaultPhoto: (item: (typeof vaultPhotos)[number]) => void importPipFromVaultPhoto(item),
+    onRequestCreateCutout: () => cutoutPhotoInputRef.current?.click(),
+    onRequestImportStickerImage: () => stickerInputRef.current?.click(),
+    onDeleteCutoutFromLibrary: (id: string) => void deleteCutoutFromSharedLibrary(id),
+    onReadImageAsDataUrl: readStickerImageFileAsDataUrl,
+    onOpenAdjustDarkroom: handleOpenAdjustDarkroom,
+    onSeek: seekTo,
   };
 
   return (
@@ -247,6 +427,30 @@ export function VideoStudioPage({
         className="sr-only"
         aria-label="選擇貼圖圖片"
       />
+      <input
+        ref={cutoutPhotoInputRef}
+        type="file"
+        accept="image/*"
+        onChange={handleCutoutPhotoInputChange}
+        className="sr-only"
+        aria-label="選擇照片製作去背貼圖"
+      />
+      <input
+        ref={pipVideoInputRef}
+        type="file"
+        accept="video/mp4,video/webm,video/quicktime,video/*"
+        onChange={handlePipVideoInputChange}
+        className="sr-only"
+        aria-label="選擇重疊影片"
+      />
+      <input
+        ref={pipImageInputRef}
+        type="file"
+        accept="image/*"
+        onChange={handlePipImageInputChange}
+        className="sr-only"
+        aria-label="選擇重疊圖片"
+      />
 
       {!adjustmentChromeHidden && (
         <VideoTopBar
@@ -258,62 +462,58 @@ export function VideoStudioPage({
         />
       )}
 
-      {/* Middle Area: Preview Stage + Desktop Right Inspector */}
+      {/* Middle Area: Desktop Left 9-Tool Rail + Preview Stage & Multi-Track Timeline + Right Inspector */}
       <div className="flex-1 min-h-0 flex overflow-hidden">
+        {!isMobile && !adjustmentChromeHidden && (
+          <VideoDesktopToolRail activeTab={activeTab} onSelectTab={setActiveTab} />
+        )}
+
         <div className="flex-1 min-w-0 flex flex-col overflow-hidden">
           <VideoPreviewStage
-            engineRef={engineRef}
+            engine={engine}
             isImporting={isImporting}
+            compact={isMobile && mobileDrawerOpen}
             onImportFiles={(files) => void importVideoFiles(files)}
             onRequestFilePicker={() => videoInputRef.current?.click()}
             onTogglePlay={togglePlay}
             onStepFrame={stepFrame}
+            onJumpAdjacentCut={jumpToAdjacentCutOrMarker}
+            onCaptureSnapshot={() => void handleCaptureSnapshot()}
           />
 
-          {/* Multi-track timeline (spans beneath preview on Desktop & middle on Mobile) */}
           <VideoTimeline
+            compact={isMobile && mobileDrawerOpen}
             onSeek={seekTo}
             onRequestImportVideo={() => videoInputRef.current?.click()}
+            onOpenTransitions={() => {
+              setActiveTab('edit');
+              if (isMobile) setMobileDrawerOpen(true);
+            }}
           />
         </div>
 
         {/* Desktop Right Inspector */}
         {!isMobile && !adjustmentChromeHidden && (
-          <VideoToolDock
-            isMobile={false}
-            isImporting={isImporting}
-            cutoutStickers={cutoutStickers}
-            sharedBgmList={sharedBgmList}
-            initialToolHint={initialToolHint}
-            onConsumeToolHint={onConsumeToolHint}
-            onSelectSharedBgm={(rec) => void importSharedBgm(rec)}
-            onDeleteSharedBgm={(id) => void deleteSharedBgm(id)}
-            onReadSharedBgmUrl={readSharedBgmBlobUrl}
-            onRequestImportVideo={() => videoInputRef.current?.click()}
-            onRequestImportAudio={() => audioInputRef.current?.click()}
-            onRequestImportStickerImage={() => stickerInputRef.current?.click()}
-            onOpenAdjustDarkroom={handleOpenAdjustDarkroom}
-          />
+          <VideoToolDock isMobile={false} {...dockCommonProps} />
         )}
       </div>
 
-      {/* Mobile Bottom Glass Dock + Slide-up Sheet */}
+      {/* Mobile Bottom 9-Tool Glass Dock + Slide-up Sheet */}
       {isMobile && !adjustmentChromeHidden && (
-        <VideoToolDock
-          isMobile={true}
-          isImporting={isImporting}
-          cutoutStickers={cutoutStickers}
-          sharedBgmList={sharedBgmList}
-          initialToolHint={initialToolHint}
-          onConsumeToolHint={onConsumeToolHint}
-          onSelectSharedBgm={(rec) => void importSharedBgm(rec)}
-          onDeleteSharedBgm={(id) => void deleteSharedBgm(id)}
-          onReadSharedBgmUrl={readSharedBgmBlobUrl}
-          onRequestImportVideo={() => videoInputRef.current?.click()}
-          onRequestImportAudio={() => audioInputRef.current?.click()}
-          onRequestImportStickerImage={() => stickerInputRef.current?.click()}
-          onOpenAdjustDarkroom={handleOpenAdjustDarkroom}
-        />
+        <VideoToolDock isMobile={true} {...dockCommonProps} />
+      )}
+
+      {/* Shared Photo Editor AI Cutout Sticker Modal */}
+      {cutoutSourceBlob && (
+        <Suspense fallback={null}>
+          <LazyStickerCutoutModal
+            isOpen={true}
+            sourceImage={cutoutSourceBlob}
+            onClose={() => setCutoutSourceBlob(null)}
+            onStickerCreated={(res) => void handleCutoutStickerCreated(res)}
+            onSaveOnly={(res) => void handleCutoutSaveOnly(res)}
+          />
+        </Suspense>
       )}
 
       {/* Shared 15-Parameter WebGL2 Darkroom Adjustment Overlay */}

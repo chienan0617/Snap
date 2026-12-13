@@ -5,6 +5,19 @@ import {
   resolveWatermarkTheme,
   type WatermarkTheme,
 } from '../constants/watermarkLogo';
+import { formatExportFileNameWithHex } from '../platform/exportFileName';
+import {
+  isNativePlatform,
+  saveBlobNatively,
+  shareBlobNatively,
+} from '../platform/nativeBridge';
+import {
+  createWatermarkPayload,
+  embedCanvasDctWatermark,
+  embedJpegWatermarkBytes,
+  embedPngWatermarkBlob,
+  type WatermarkPayload,
+} from '../platform/watermark';
 import { ensureFontsLoaded } from '../registries/fonts';
 import { resolveExportCanvasSize, resolveLogicalCanvasSize } from '../registries/ratios';
 import type { CanvasDocumentState, ExportFormat, ExportScale } from '../types/editor';
@@ -255,15 +268,31 @@ export async function renderExportCanvas(
   };
 }
 
-export function exportCanvasToBlob(
+export async function exportCanvasToBlob(
   canvas: HTMLCanvasElement,
   format: ExportFormat,
+  watermarkPayload?: WatermarkPayload,
 ): Promise<Blob> {
   const mimeType = format === 'png' ? 'image/png' : 'image/jpeg';
   const quality = format === 'jpeg' ? 0.92 : undefined;
+  const payload = watermarkPayload ?? createWatermarkPayload('photo');
 
-  return new Promise((resolve, reject) => {
-    canvas.toBlob(
+  // Clone into an offscreen buffer so invisible DCT embedding never mutates preview canvases
+  let encodeTarget: HTMLCanvasElement = canvas;
+  if (typeof document !== 'undefined') {
+    const workCanvas = document.createElement('canvas');
+    workCanvas.width = canvas.width;
+    workCanvas.height = canvas.height;
+    const workCtx = workCanvas.getContext('2d', { willReadFrequently: true });
+    if (workCtx) {
+      workCtx.drawImage(canvas, 0, 0);
+      embedCanvasDctWatermark(workCanvas, payload);
+      encodeTarget = workCanvas;
+    }
+  }
+
+  const rawBlob = await new Promise<Blob>((resolve, reject) => {
+    encodeTarget.toBlob(
       (blob) => {
         if (!blob) {
           reject(new Error('Failed to encode exported image'));
@@ -275,18 +304,36 @@ export function exportCanvasToBlob(
       quality,
     );
   });
+
+  if (format === 'png') {
+    return embedPngWatermarkBlob(rawBlob, payload);
+  }
+  const bytes = new Uint8Array(await rawBlob.arrayBuffer());
+  const tagged = embedJpegWatermarkBytes(bytes, payload);
+  const copy = new Uint8Array(tagged.byteLength);
+  copy.set(tagged);
+  return new Blob([copy.buffer], { type: 'image/jpeg' });
 }
 
-export function buildExportFileName(baseName: string | null, format: ExportFormat): string {
+export function buildExportFileName(
+  baseName: string | null,
+  format: ExportFormat,
+  hexId?: string,
+): string {
   const stamp = new Date().toISOString().slice(0, 10).replace(/-/g, '');
   const cleanBase = baseName
     ? baseName.replace(/\.[^/.]+$/, '').replace(/[^a-zA-Z0-9\u4e00-\u9fff_-]/g, '').slice(0, 28)
     : 'ca-studio';
   const prefix = cleanBase || 'ca-studio';
-  return `${prefix}-ca-${stamp}.${format === 'png' ? 'png' : 'jpg'}`;
+  const ext = format === 'png' ? 'png' : 'jpg';
+  return formatExportFileNameWithHex(`${prefix}-ca-${stamp}`, ext, hexId);
 }
 
 export function triggerBlobDownload(blob: Blob, filename: string): void {
+  if (isNativePlatform()) {
+    void saveBlobNatively(blob, filename).catch(() => undefined);
+    return;
+  }
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement('a');
   anchor.href = url;
@@ -311,6 +358,7 @@ export async function copyCanvasToClipboard(canvas: HTMLCanvasElement): Promise<
 }
 
 export function canUseWebShareFiles(): boolean {
+  if (isNativePlatform()) return true;
   if (typeof navigator === 'undefined' || typeof navigator.share !== 'function') return false;
   if (typeof navigator.canShare !== 'function') return false;
   try {
@@ -322,6 +370,10 @@ export function canUseWebShareFiles(): boolean {
 }
 
 export async function shareBlobViaWebShare(blob: Blob, filename: string): Promise<void> {
+  if (isNativePlatform()) {
+    await shareBlobNatively(blob, filename);
+    return;
+  }
   const file = new File([blob], filename, { type: blob.type });
   await navigator.share({
     files: [file],

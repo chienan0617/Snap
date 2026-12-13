@@ -12,7 +12,7 @@ if (process.cwd() !== realRoot) {
 
 export default defineConfig({
   root: realRoot,
-  base: '/snap/',
+  base: process.env.VITE_BASE_PATH || '/snap/',
   plugins: [react(), tailwindcss()],
   worker: {
     format: 'es',

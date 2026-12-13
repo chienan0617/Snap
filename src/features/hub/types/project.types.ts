@@ -1,17 +1,19 @@
-export type ProjectKind = 'photo' | 'video' | 'audio';
+export type ProjectKind = 'photo' | 'video' | 'audio' | 'slides';
 
-export type HubAspectRatioId = '9:16' | '16:9' | '4:5' | '1:1' | 'original';
+export type HubAspectRatioId = '9:16' | '16:9' | '4:5' | '4:3' | '1:1' | 'original';
 
 export interface StudioProjectMeta {
   id: string;
   kind: ProjectKind;
   title: string;
   thumbnailDataUrl: string | null;
-  /** Strictly null for photo projects; total timeline duration in ms for video & audio projects */
+  /** Strictly null for photo and slides projects; total timeline duration in ms for video & audio projects */
   durationMs: number | null;
   aspectRatio: HubAspectRatioId;
   /** Optional track count metadata for audio projects (displayed on Hub card instead of ratio) */
   trackCount?: number;
+  /** Optional slide count metadata for slides projects */
+  slideCount?: number;
   createdAt: number;
   updatedAt: number;
   schemaVersion: 1;
@@ -34,7 +36,7 @@ export interface SharedBgmRecord {
   createdAt: number;
 }
 
-export type WorkspaceView = 'hub' | 'photo' | 'video' | 'audio';
+export type WorkspaceView = 'hub' | 'profile' | 'photo' | 'video' | 'audio' | 'slides';
 
 export type AutoSaveStatus = 'idle' | 'saving' | 'saved' | 'error';
 

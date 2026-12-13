@@ -1,8 +1,10 @@
 import { lazy, Suspense, useCallback, useEffect, type JSX } from 'react';
 import { Loader2 } from 'lucide-react';
 import { StudioShell } from '../../../components/shell/StudioShell';
+import { getCurrentStudioHash } from '../routing/hashRouter';
 import {
   registerAudioProjectCleaner,
+  registerSlidesProjectCleaner,
   registerVideoProjectCleaner,
   useHubStore,
 } from '../store/useHubStore';
@@ -14,6 +16,16 @@ const LazyVideoStudioPage = lazy(() =>
 
 const LazyAudioStudioPage = lazy(() =>
   import('../../audio').then((mod) => ({ default: mod.AudioStudioPage })),
+);
+
+const LazyCreatorProfilePage = lazy(() =>
+  import('../../profile/components/CreatorProfilePage').then((mod) => ({
+    default: mod.CreatorProfilePage,
+  })),
+);
+
+const LazySlidesStudioPage = lazy(() =>
+  import('../../slides').then((mod) => ({ default: mod.SlidesStudioPage })),
 );
 
 function WorkspaceLoadingFallback({ label }: { label: string }): JSX.Element {
@@ -34,8 +46,20 @@ export function WorkspaceShell(): JSX.Element {
   const pendingVideoEntryHint = useHubStore((s) => s.pendingVideoEntryHint);
   const sessionNonce = useHubStore((s) => s.sessionNonce);
   const returnToHub = useHubStore((s) => s.returnToHub);
+  const syncFromHash = useHubStore((s) => s.syncFromHash);
+  const syncActiveProjectUrl = useHubStore((s) => s.syncActiveProjectUrl);
   const openNewVideoWithSharedBgm = useHubStore((s) => s.openNewVideoWithSharedBgm);
   const consumePendingVideoEntryHint = useHubStore((s) => s.consumePendingVideoEntryHint);
+
+  // Sync URL hash <-> active workspace on initial load & browser/Android back/forward
+  useEffect(() => {
+    syncFromHash(getCurrentStudioHash());
+    const onHashChange = () => {
+      syncFromHash(getCurrentStudioHash());
+    };
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, [syncFromHash]);
 
   // Wire OPFS/IDB media cleaners via dynamic import so Hub & Photo stay zero-overhead
   useEffect(() => {
@@ -47,15 +71,27 @@ export function WorkspaceShell(): JSX.Element {
       const mod = await import('../../audio');
       await mod.deleteAudioProjectMedia(projectId);
     });
+    registerSlidesProjectCleaner(async (projectId) => {
+      const mod = await import('../../slides');
+      await mod.deleteSlidesProjectMedia(projectId);
+    });
     return () => {
       registerVideoProjectCleaner(null);
       registerAudioProjectCleaner(null);
+      registerSlidesProjectCleaner(null);
     };
   }, []);
 
   const handleBackToHub = useCallback(() => {
     void returnToHub();
   }, [returnToHub]);
+
+  const handlePhotoDraftSynced = useCallback(
+    (draftId: string) => {
+      syncActiveProjectUrl('photo', draftId);
+    },
+    [syncActiveProjectUrl],
+  );
 
   const handleNavigateToVideoBgm = useCallback(() => {
     openNewVideoWithSharedBgm();
@@ -64,10 +100,11 @@ export function WorkspaceShell(): JSX.Element {
   if (activeWorkspace === 'photo') {
     return (
       <StudioShell
-        key={`photo-${sessionNonce}-${activeProjectId ?? 'new'}`}
+        key={`photo-${sessionNonce}`}
         initialDraftId={photoEntryMode === 'draft' ? activeProjectId : null}
         startFresh={photoEntryMode === 'new'}
         onBackToHub={handleBackToHub}
+        onDraftIdAssigned={handlePhotoDraftSynced}
       />
     );
   }
@@ -95,6 +132,26 @@ export function WorkspaceShell(): JSX.Element {
           onBackToHub={handleBackToHub}
           onNavigateToVideoBgm={handleNavigateToVideoBgm}
         />
+      </Suspense>
+    );
+  }
+
+  if (activeWorkspace === 'slides' && activeProjectId) {
+    return (
+      <Suspense fallback={<WorkspaceLoadingFallback label="正在載入簡報設計工作台…" />}>
+        <LazySlidesStudioPage
+          key={`slides-${sessionNonce}-${activeProjectId}`}
+          projectId={activeProjectId}
+          onBackToHub={handleBackToHub}
+        />
+      </Suspense>
+    );
+  }
+
+  if (activeWorkspace === 'profile') {
+    return (
+      <Suspense fallback={<WorkspaceLoadingFallback label="正在載入個人主頁…" />}>
+        <LazyCreatorProfilePage onBackToHub={handleBackToHub} />
       </Suspense>
     );
   }

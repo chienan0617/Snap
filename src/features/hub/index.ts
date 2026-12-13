@@ -18,6 +18,13 @@ export {
   type SharedBgmRepository,
 } from './storage/sharedBgmRepository';
 export {
+  formatStudioHash,
+  getCurrentStudioHash,
+  navigateToStudioRoute,
+  parseStudioHash,
+  type StudioRoute,
+} from './routing/hashRouter';
+export {
   configureHubRepository,
   registerAudioProjectCleaner,
   registerVideoProjectCleaner,

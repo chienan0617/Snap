@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { isNativePlatform, saveBlobNatively } from '../../../platform/nativeBridge';
 import { projectRepository } from '../../hub/storage/projectRepository';
 import { sharedBgmRepository } from '../../hub/storage/sharedBgmRepository';
 import { MAX_AUDIO_TRACKS } from '../constants/audioConfig';
@@ -123,6 +124,10 @@ function renderMultiTrackThumbnail(
 }
 
 export function triggerAudioBlobDownload(blob: Blob, fileName: string): void {
+  if (isNativePlatform()) {
+    void saveBlobNatively(blob, fileName).catch(() => undefined);
+    return;
+  }
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement('a');
   anchor.href = url;
@@ -424,10 +429,12 @@ export function useAudioStudioActions(isMobile: boolean) {
     mediaPoolRef.current.dispose();
   }, [getPeaks]);
 
-  // Guarantee cleanup on unmount (EC-10: no lingering AudioContext or Worker)
+  // Guarantee cleanup on unmount (EC-10) while safely reviving across React 19 StrictMode remounts
   useEffect(() => {
     const pool = mediaPoolRef.current;
     const player = playbackEngineRef.current;
+    pool.revive();
+    player.revive();
     return () => {
       exportAbortRef.current?.abort();
       cancelPendingAudioAutoSave();

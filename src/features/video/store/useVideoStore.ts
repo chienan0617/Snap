@@ -4,29 +4,56 @@ import { projectRepository, type ProjectRepository } from '../../hub/storage/pro
 import type { AutoSaveStatus, StudioProjectRecord } from '../../hub/types/project.types';
 import {
   createEmptyVideoProjectPayload,
+  DEFAULT_CLIP_TRANSFORM,
+  DEFAULT_SUBTITLE_STYLE,
+  DEFAULT_TIMELINE_ZOOM_PX_PER_SEC,
+  MAX_TRANSITION_DURATION_MS,
   MAX_VIDEO_UNDO_STEPS,
   MIN_OVERLAY_DURATION_MS,
+  MIN_TRANSITION_DURATION_MS,
 } from '../constants/videoConfig';
 import {
+  createFlatSpeedCurve,
+  createSpeedCurveFromPreset,
+  insertSpeedCurvePoint,
+  removeSpeedCurvePoint,
+  updateSpeedCurvePoint,
+} from '../engine/speedCurveMath';
+import { sanitizeSubtitleStyle } from '../engine/subtitleEngine';
+import {
+  clampFadeMs,
   clampOverlayRange,
   clampSpeed,
+  clampTimelineZoomPxPerSec,
   clampVolume,
   computeTotalDurationMs,
+  duplicateClipInList,
   recalculateClipOffsets,
   reorderClips,
+  sanitizeClipTransform,
   splitClipAtTime,
   trimClip,
+  trimClipToPlayhead,
   validateTimelineDuration,
 } from '../engine/timelineMath';
 import type {
   AspectRatioId,
   AudioTrackClip,
+  ClipTransform,
   ExportBackend,
   ExportStage,
+  PipOverlayClip,
   Result,
   SelectedTimelineItem,
+  SpeedCurvePoint,
+  SpeedCurvePresetId,
+  SubtitleCue,
+  SubtitleStyleConfig,
+  TimelineMarker,
   TimelineOverlayItem,
+  TransitionSpec,
   VideoClip,
+  VideoEffectClip,
   VideoError,
   VideoExportResult,
   VideoExportUiState,
@@ -48,6 +75,10 @@ export interface VideoStoreState {
   currentTimeMs: number;
   totalDurationMs: number;
   isPlaying: boolean;
+  loopEnabled: boolean;
+  snapEnabled: boolean;
+  comparingOriginal: boolean;
+  activeSnapLineMs: number | null;
   timelineZoomPxPerSec: number;
   selectedItem: SelectedTimelineItem | null;
   undoStack: VideoProjectPayload[];
@@ -65,6 +96,10 @@ export interface VideoStoreActions {
   setThumbnailDataUrl: (dataUrl: string | null) => void;
   setCurrentTimeMs: (timeMs: number) => void;
   setIsPlaying: (playing: boolean) => void;
+  setLoopEnabled: (enabled: boolean) => void;
+  setSnapEnabled: (enabled: boolean) => void;
+  setComparingOriginal: (comparing: boolean) => void;
+  setActiveSnapLineMs: (timeMs: number | null) => void;
   setTimelineZoomPxPerSec: (pxPerSec: number) => void;
   setSelectedItem: (item: SelectedTimelineItem | null) => void;
   setMissingAssetIds: (ids: string[]) => void;
@@ -72,6 +107,7 @@ export interface VideoStoreActions {
   // Timeline structural & attribute actions (recorded in Undo/Redo)
   addVideoClip: (clip: Omit<VideoClip, 'timelineStartMs'>) => Result<VideoClip, VideoError>;
   removeClip: (clipId: string) => void;
+  duplicateClip: (clipId: string) => Result<string, VideoError>;
   splitSelectedClip: (playheadMs?: number) => Result<void, VideoError>;
   trimClipAction: (
     clipId: string,
@@ -79,12 +115,51 @@ export interface VideoStoreActions {
     nextTrimEndMs: number,
     recordHistory?: boolean,
   ) => Result<void, VideoError>;
+  trimClipToPlayheadAction: (
+    clipId: string,
+    edge: 'start' | 'end',
+    playheadMs?: number,
+  ) => Result<void, VideoError>;
+  resetClipTrim: (clipId: string) => Result<void, VideoError>;
   reorderClipsAction: (fromIndex: number, toIndex: number) => void;
   setClipSpeed: (clipId: string, speed: number) => Result<void, VideoError>;
-  setClipAudio: (clipId: string, patch: { volume?: number; muted?: boolean }) => void;
+  setClipSpeedCurveEnabled: (clipId: string, enabled: boolean) => Result<void, VideoError>;
+  applyClipSpeedCurvePreset: (
+    clipId: string,
+    presetId: SpeedCurvePresetId,
+  ) => Result<void, VideoError>;
+  addClipSpeedCurvePoint: (
+    clipId: string,
+    options?: { position?: number; speed?: number },
+  ) => Result<SpeedCurvePoint, VideoError>;
+  updateClipSpeedCurvePoint: (
+    clipId: string,
+    pointId: string,
+    patch: { position?: number; speed?: number },
+    recordHistory?: boolean,
+  ) => Result<void, VideoError>;
+  removeClipSpeedCurvePoint: (clipId: string, pointId: string) => Result<void, VideoError>;
+  resetClipSpeedCurve: (clipId: string) => Result<void, VideoError>;
+  setClipAudio: (
+    clipId: string,
+    patch: { volume?: number; muted?: boolean; fadeInMs?: number; fadeOutMs?: number },
+  ) => void;
+  setClipTransform: (
+    clipId: string,
+    patch: Partial<ClipTransform>,
+    recordHistory?: boolean,
+  ) => void;
+  resetClipTransform: (clipId: string) => void;
+  setClipTransition: (clipId: string, transition: TransitionSpec | undefined) => void;
+  applyTransitionToAllClips: (transition: TransitionSpec | undefined) => void;
 
   addAudioClip: (clip: AudioTrackClip) => void;
-  updateAudioClip: (clipId: string, patch: Partial<AudioTrackClip>) => void;
+  updateAudioClip: (
+    clipId: string,
+    patch: Partial<AudioTrackClip>,
+    recordHistory?: boolean,
+  ) => void;
+  duplicateAudioClip: (clipId: string) => void;
   removeAudioClip: (clipId: string) => void;
 
   addOverlay: (overlay: TimelineOverlayItem) => void;
@@ -93,7 +168,44 @@ export interface VideoStoreActions {
     patch: Partial<TimelineOverlayItem>,
     recordHistory?: boolean,
   ) => void;
+  duplicateOverlay: (overlayId: string) => void;
   removeOverlay: (overlayId: string) => void;
+
+  // PiP Overlays (重疊)
+  addPipClip: (clip: PipOverlayClip) => void;
+  updatePipClip: (
+    pipId: string,
+    patch: Partial<PipOverlayClip>,
+    recordHistory?: boolean,
+  ) => void;
+  duplicatePipClip: (pipId: string) => void;
+  removePipClip: (pipId: string) => void;
+
+  // Visual Effects (特效)
+  addEffectClip: (effect: VideoEffectClip) => void;
+  updateEffectClip: (
+    effectId: string,
+    patch: Partial<VideoEffectClip>,
+    recordHistory?: boolean,
+  ) => void;
+  duplicateEffectClip: (effectId: string) => void;
+  removeEffectClip: (effectId: string) => void;
+
+  // Subtitles (字幕)
+  addSubtitleCue: (cue: SubtitleCue) => void;
+  updateSubtitleCue: (
+    cueId: string,
+    patch: Partial<SubtitleCue>,
+    recordHistory?: boolean,
+  ) => void;
+  removeSubtitleCue: (cueId: string) => void;
+  importSubtitleCues: (cues: SubtitleCue[], mode?: 'replace' | 'append') => void;
+  clearSubtitles: () => void;
+  setSubtitleStyle: (patch: Partial<SubtitleStyleConfig>, recordHistory?: boolean) => void;
+
+  addMarker: (timeMs: number, label?: string) => TimelineMarker;
+  updateMarker: (markerId: string, patch: { timeMs?: number; label?: string }) => void;
+  removeMarker: (markerId: string) => void;
 
   setAdjustments: (params: AdjustmentParams, recordHistory?: boolean) => void;
   resetAdjustments: () => void;
@@ -166,7 +278,68 @@ function validateLoadedPayload(raw: unknown): VideoProjectPayload {
   const clips = Array.isArray(obj.clips) ? recalculateClipOffsets(obj.clips) : [];
   const audioClips = Array.isArray(obj.audioClips) ? obj.audioClips : [];
   const overlays = Array.isArray(obj.overlays) ? obj.overlays : [];
-  const pipTracks = Array.isArray(obj.pipTracks) ? obj.pipTracks : [];
+  const markers = Array.isArray(obj.markers)
+    ? obj.markers
+        .filter((m): m is TimelineMarker => Boolean(m && typeof m.id === 'string' && Number.isFinite(m.timeMs)))
+        .map((m) => ({
+          id: m.id,
+          timeMs: Math.max(0, Math.round(m.timeMs)),
+          label: typeof m.label === 'string' ? m.label.slice(0, 32) : '標記',
+        }))
+    : [];
+  const pipTracks: PipOverlayClip[] = Array.isArray(obj.pipTracks)
+    ? obj.pipTracks
+        .filter((p): p is PipOverlayClip => Boolean(p && typeof p.id === 'string' && typeof p.mediaAssetId === 'string'))
+        .map((p) => ({
+          id: p.id,
+          mediaAssetId: p.mediaAssetId,
+          mediaKind: p.mediaKind === 'image' ? 'image' : 'video',
+          fileName: typeof p.fileName === 'string' && p.fileName ? p.fileName : '重疊素材',
+          sourceWidth: typeof p.sourceWidth === 'number' && p.sourceWidth > 0 ? p.sourceWidth : 720,
+          sourceHeight: typeof p.sourceHeight === 'number' && p.sourceHeight > 0 ? p.sourceHeight : 720,
+          sourceDurationMs: typeof p.sourceDurationMs === 'number' ? Math.max(0, Math.round(p.sourceDurationMs)) : 0,
+          trimStartMs: typeof p.trimStartMs === 'number' ? Math.max(0, Math.round(p.trimStartMs)) : 0,
+          startMs: typeof p.startMs === 'number' ? Math.max(0, Math.round(p.startMs)) : 0,
+          endMs: typeof p.endMs === 'number' ? Math.max(MIN_OVERLAY_DURATION_MS, Math.round(p.endMs)) : 3000,
+          x: typeof p.x === 'number' && Number.isFinite(p.x) ? Math.max(0.02, Math.min(0.98, p.x)) : 0.5,
+          y: typeof p.y === 'number' && Number.isFinite(p.y) ? Math.max(0.02, Math.min(0.98, p.y)) : 0.5,
+          scale: typeof p.scale === 'number' && Number.isFinite(p.scale) ? Math.max(0.1, Math.min(2.5, p.scale)) : 0.45,
+          rotationDeg: typeof p.rotationDeg === 'number' && Number.isFinite(p.rotationDeg) ? p.rotationDeg : 0,
+          opacity: typeof p.opacity === 'number' && Number.isFinite(p.opacity) ? Math.max(0, Math.min(1, p.opacity)) : 1,
+          maskShape: p.maskShape ?? 'rounded',
+          blendMode: p.blendMode ?? 'source-over',
+          volume: clampVolume(p.volume ?? 0.8),
+          muted: Boolean(p.muted),
+          borderEnabled: Boolean(p.borderEnabled),
+          shadowEnabled: p.shadowEnabled !== undefined ? Boolean(p.shadowEnabled) : true,
+          thumbnailUrl: typeof p.thumbnailUrl === 'string' ? p.thumbnailUrl : undefined,
+        }))
+    : [];
+  const effects: VideoEffectClip[] = Array.isArray(obj.effects)
+    ? obj.effects
+        .filter((fx): fx is VideoEffectClip => Boolean(fx && typeof fx.id === 'string' && typeof fx.effectId === 'string'))
+        .map((fx) => ({
+          id: fx.id,
+          effectId: fx.effectId,
+          label: typeof fx.label === 'string' ? fx.label : fx.effectId,
+          startMs: Math.max(0, Math.round(fx.startMs ?? 0)),
+          endMs: Math.max(MIN_OVERLAY_DURATION_MS, Math.round(fx.endMs ?? 2500)),
+          intensity: Math.max(0, Math.min(100, Math.round(fx.intensity ?? 70))),
+          speed: Math.max(0.25, Math.min(3, Number.isFinite(fx.speed) ? fx.speed : 1)),
+        }))
+    : [];
+  const subtitles: SubtitleCue[] = Array.isArray(obj.subtitles)
+    ? obj.subtitles
+        .filter((s): s is SubtitleCue => Boolean(s && typeof s.id === 'string' && typeof s.text === 'string'))
+        .map((s) => ({
+          id: s.id,
+          text: s.text,
+          startMs: Math.max(0, Math.round(s.startMs ?? 0)),
+          endMs: Math.max(Math.round(s.startMs ?? 0) + MIN_OVERLAY_DURATION_MS, Math.round(s.endMs ?? 2500)),
+        }))
+        .sort((a, b) => a.startMs - b.startMs)
+    : [];
+  const subtitleStyle = sanitizeSubtitleStyle(obj.subtitleStyle ?? DEFAULT_SUBTITLE_STYLE);
   const adjustments = obj.adjustments
     ? sanitizeAdjustmentParams(obj.adjustments as unknown as Record<string, unknown>)
     : { ...DEFAULT_ADJUSTMENT_PARAMS };
@@ -176,7 +349,11 @@ function validateLoadedPayload(raw: unknown): VideoProjectPayload {
     clips,
     audioClips,
     overlays,
+    markers,
     pipTracks,
+    effects,
+    subtitles,
+    subtitleStyle,
     adjustments,
     styleFilterId: typeof obj.styleFilterId === 'string' ? obj.styleFilterId : null,
     styleFilterIntensity:
@@ -255,7 +432,11 @@ export const useVideoStore = create<VideoStore>((set, get) => {
     currentTimeMs: 0,
     totalDurationMs: 0,
     isPlaying: false,
-    timelineZoomPxPerSec: 64,
+    loopEnabled: false,
+    snapEnabled: true,
+    comparingOriginal: false,
+    activeSnapLineMs: null,
+    timelineZoomPxPerSec: DEFAULT_TIMELINE_ZOOM_PX_PER_SEC,
     selectedItem: null,
     undoStack: [],
     redoStack: [],
@@ -275,7 +456,11 @@ export const useVideoStore = create<VideoStore>((set, get) => {
         currentTimeMs: 0,
         totalDurationMs: 0,
         isPlaying: false,
-        timelineZoomPxPerSec: 64,
+        loopEnabled: false,
+        snapEnabled: true,
+        comparingOriginal: false,
+        activeSnapLineMs: null,
+        timelineZoomPxPerSec: DEFAULT_TIMELINE_ZOOM_PX_PER_SEC,
         selectedItem: null,
         undoStack: [],
         redoStack: [],
@@ -328,8 +513,16 @@ export const useVideoStore = create<VideoStore>((set, get) => {
       set({ isPlaying: playing });
     },
 
+    setLoopEnabled: (enabled) => set({ loopEnabled: enabled }),
+
+    setSnapEnabled: (enabled) => set({ snapEnabled: enabled, activeSnapLineMs: null }),
+
+    setComparingOriginal: (comparing) => set({ comparingOriginal: comparing }),
+
+    setActiveSnapLineMs: (timeMs) => set({ activeSnapLineMs: timeMs }),
+
     setTimelineZoomPxPerSec: (pxPerSec) => {
-      set({ timelineZoomPxPerSec: Math.max(20, Math.min(200, Math.round(pxPerSec))) });
+      set({ timelineZoomPxPerSec: clampTimelineZoomPxPerSec(pxPerSec) });
     },
 
     setSelectedItem: (item) => set({ selectedItem: item }),
@@ -383,6 +576,23 @@ export const useVideoStore = create<VideoStore>((set, get) => {
         },
         { recordHistory: true, nextSelected },
       );
+    },
+
+    duplicateClip: (clipId) => {
+      const prev = get();
+      const res = duplicateClipInList(prev.payload.clips, clipId);
+      if (!res.ok) return res;
+      commitPayload(
+        {
+          ...prev.payload,
+          clips: res.value.clips,
+        },
+        {
+          recordHistory: true,
+          nextSelected: { kind: 'clip', id: res.value.duplicatedId },
+        },
+      );
+      return { ok: true, value: res.value.duplicatedId };
     },
 
     splitSelectedClip: (playheadOverrideMs) => {
@@ -440,6 +650,34 @@ export const useVideoStore = create<VideoStore>((set, get) => {
       return { ok: true, value: undefined };
     },
 
+    trimClipToPlayheadAction: (clipId, edge, playheadOverrideMs) => {
+      const prev = get();
+      const playheadMs = Math.round(playheadOverrideMs ?? prev.currentTimeMs);
+      const res = trimClipToPlayhead(prev.payload.clips, clipId, playheadMs, edge);
+      if (!res.ok) return res;
+      commitPayload({ ...prev.payload, clips: res.value }, { recordHistory: true });
+      return { ok: true, value: undefined };
+    },
+
+    resetClipTrim: (clipId) => {
+      const prev = get();
+      const target = prev.payload.clips.find((c) => c.id === clipId);
+      if (!target) {
+        return {
+          ok: false,
+          error: {
+            code: 'INVALID_OPERATION',
+            message: '找不到要重設修剪的影片片段。',
+            recoverable: true,
+          },
+        };
+      }
+      const res = trimClip(prev.payload.clips, clipId, 0, target.sourceDurationMs);
+      if (!res.ok) return res;
+      commitPayload({ ...prev.payload, clips: res.value }, { recordHistory: true });
+      return { ok: true, value: undefined };
+    },
+
     reorderClipsAction: (fromIndex, toIndex) => {
       const prev = get();
       if (fromIndex === toIndex) return;
@@ -451,10 +689,204 @@ export const useVideoStore = create<VideoStore>((set, get) => {
       const prev = get();
       const clamped = clampSpeed(speed);
       const nextClips = recalculateClipOffsets(
-        prev.payload.clips.map((c) => (c.id === clipId ? { ...c, speed: clamped } : c)),
+        prev.payload.clips.map((c) =>
+          c.id === clipId
+            ? {
+                ...c,
+                speed: clamped,
+                ...(c.speedCurve ? { speedCurve: { ...c.speedCurve, enabled: false } } : {}),
+              }
+            : c,
+        ),
       );
       const check = validateTimelineDuration(nextClips);
       if (!check.ok) return check;
+      commitPayload({ ...prev.payload, clips: nextClips }, { recordHistory: true });
+      return { ok: true, value: undefined };
+    },
+
+    setClipSpeedCurveEnabled: (clipId, enabled) => {
+      const prev = get();
+      const target = prev.payload.clips.find((c) => c.id === clipId);
+      if (!target) {
+        return {
+          ok: false,
+          error: {
+            code: 'INVALID_OPERATION',
+            message: '找不到要調整曲線變速的影片片段。',
+            recoverable: true,
+          },
+        };
+      }
+
+      const nextCurve = target.speedCurve
+        ? { ...target.speedCurve, enabled }
+        : createFlatSpeedCurve(target.speed, enabled);
+
+      const nextClips = recalculateClipOffsets(
+        prev.payload.clips.map((c) =>
+          c.id === clipId ? { ...c, speedCurve: nextCurve } : c,
+        ),
+      );
+      const check = validateTimelineDuration(nextClips);
+      if (!check.ok) return check;
+      commitPayload({ ...prev.payload, clips: nextClips }, { recordHistory: true });
+      return { ok: true, value: undefined };
+    },
+
+    applyClipSpeedCurvePreset: (clipId, presetId) => {
+      const prev = get();
+      const target = prev.payload.clips.find((c) => c.id === clipId);
+      if (!target) {
+        return {
+          ok: false,
+          error: {
+            code: 'INVALID_OPERATION',
+            message: '找不到要套用變速曲線的影片片段。',
+            recoverable: true,
+          },
+        };
+      }
+
+      const nextCurve = createSpeedCurveFromPreset(presetId, true);
+      const nextClips = recalculateClipOffsets(
+        prev.payload.clips.map((c) =>
+          c.id === clipId ? { ...c, speedCurve: nextCurve } : c,
+        ),
+      );
+      const check = validateTimelineDuration(nextClips);
+      if (!check.ok) return check;
+      commitPayload({ ...prev.payload, clips: nextClips }, { recordHistory: true });
+      return { ok: true, value: undefined };
+    },
+
+    addClipSpeedCurvePoint: (clipId, options = {}) => {
+      const prev = get();
+      const target = prev.payload.clips.find((c) => c.id === clipId);
+      if (!target) {
+        return {
+          ok: false,
+          error: {
+            code: 'INVALID_OPERATION',
+            message: '找不到要新增變速節點的影片片段。',
+            recoverable: true,
+          },
+        };
+      }
+
+      const baseCurve = target.speedCurve ?? createFlatSpeedCurve(target.speed, true);
+      const insertRes = insertSpeedCurvePoint(baseCurve.points, options);
+      if (!insertRes.ok) return insertRes;
+
+      const nextCurve = {
+        enabled: true,
+        presetId: 'custom' as const,
+        points: insertRes.value.points,
+      };
+      const nextClips = recalculateClipOffsets(
+        prev.payload.clips.map((c) =>
+          c.id === clipId ? { ...c, speedCurve: nextCurve } : c,
+        ),
+      );
+      const check = validateTimelineDuration(nextClips);
+      if (!check.ok) return check;
+
+      commitPayload({ ...prev.payload, clips: nextClips }, { recordHistory: true });
+      return { ok: true, value: insertRes.value.addedPoint };
+    },
+
+    updateClipSpeedCurvePoint: (clipId, pointId, patch, recordHistory = true) => {
+      const prev = get();
+      const target = prev.payload.clips.find((c) => c.id === clipId);
+      if (!target) {
+        return {
+          ok: false,
+          error: {
+            code: 'INVALID_OPERATION',
+            message: '找不到要調整曲線節點的影片片段。',
+            recoverable: true,
+          },
+        };
+      }
+
+      const baseCurve = target.speedCurve ?? createFlatSpeedCurve(target.speed, true);
+      const updateRes = updateSpeedCurvePoint(baseCurve.points, pointId, patch);
+      if (!updateRes.ok) return updateRes;
+
+      const nextCurve = {
+        enabled: true,
+        presetId: 'custom' as const,
+        points: updateRes.value,
+      };
+      const nextClips = recalculateClipOffsets(
+        prev.payload.clips.map((c) =>
+          c.id === clipId ? { ...c, speedCurve: nextCurve } : c,
+        ),
+      );
+      const check = validateTimelineDuration(nextClips);
+      if (!check.ok) return check;
+
+      commitPayload({ ...prev.payload, clips: nextClips }, { recordHistory });
+      return { ok: true, value: undefined };
+    },
+
+    removeClipSpeedCurvePoint: (clipId, pointId) => {
+      const prev = get();
+      const target = prev.payload.clips.find((c) => c.id === clipId);
+      if (!target || !target.speedCurve) {
+        return {
+          ok: false,
+          error: {
+            code: 'INVALID_OPERATION',
+            message: '找不到要刪除的曲線節點。',
+            recoverable: true,
+          },
+        };
+      }
+
+      const removeRes = removeSpeedCurvePoint(target.speedCurve.points, pointId);
+      if (!removeRes.ok) return removeRes;
+
+      const nextCurve = {
+        enabled: true,
+        presetId: 'custom' as const,
+        points: removeRes.value,
+      };
+      const nextClips = recalculateClipOffsets(
+        prev.payload.clips.map((c) =>
+          c.id === clipId ? { ...c, speedCurve: nextCurve } : c,
+        ),
+      );
+      const check = validateTimelineDuration(nextClips);
+      if (!check.ok) return check;
+
+      commitPayload({ ...prev.payload, clips: nextClips }, { recordHistory: true });
+      return { ok: true, value: undefined };
+    },
+
+    resetClipSpeedCurve: (clipId) => {
+      const prev = get();
+      const target = prev.payload.clips.find((c) => c.id === clipId);
+      if (!target) {
+        return {
+          ok: false,
+          error: {
+            code: 'INVALID_OPERATION',
+            message: '找不到要重設曲線的影片片段。',
+            recoverable: true,
+          },
+        };
+      }
+
+      const nextCurve = createFlatSpeedCurve(1, true);
+      const nextClips = recalculateClipOffsets(
+        prev.payload.clips.map((c) =>
+          c.id === clipId ? { ...c, speedCurve: nextCurve } : c,
+        ),
+      );
+      const check = validateTimelineDuration(nextClips);
+      if (!check.ok) return check;
+
       commitPayload({ ...prev.payload, clips: nextClips }, { recordHistory: true });
       return { ok: true, value: undefined };
     },
@@ -467,8 +899,69 @@ export const useVideoStore = create<VideoStore>((set, get) => {
               ...c,
               volume: patch.volume !== undefined ? clampVolume(patch.volume) : c.volume,
               muted: patch.muted !== undefined ? patch.muted : c.muted,
+              fadeInMs: patch.fadeInMs !== undefined ? clampFadeMs(patch.fadeInMs) : c.fadeInMs,
+              fadeOutMs: patch.fadeOutMs !== undefined ? clampFadeMs(patch.fadeOutMs) : c.fadeOutMs,
             }
           : c,
+      );
+      commitPayload({ ...prev.payload, clips: nextClips }, { recordHistory: true });
+    },
+
+    setClipTransform: (clipId, patch, recordHistory = true) => {
+      const prev = get();
+      const nextClips = prev.payload.clips.map((c) => {
+        if (c.id !== clipId) return c;
+        const merged = sanitizeClipTransform({
+          ...(c.transform ?? DEFAULT_CLIP_TRANSFORM),
+          ...patch,
+        });
+        return { ...c, transform: merged };
+      });
+      commitPayload({ ...prev.payload, clips: nextClips }, { recordHistory });
+    },
+
+    resetClipTransform: (clipId) => {
+      const prev = get();
+      const nextClips = prev.payload.clips.map((c) =>
+        c.id === clipId ? { ...c, transform: { ...DEFAULT_CLIP_TRANSFORM } } : c,
+      );
+      commitPayload({ ...prev.payload, clips: nextClips }, { recordHistory: true });
+    },
+
+    setClipTransition: (clipId, transition) => {
+      const prev = get();
+      const sanitized: TransitionSpec | undefined =
+        !transition || transition.type === 'none'
+          ? undefined
+          : {
+              type: transition.type,
+              durationMs: Math.max(
+                MIN_TRANSITION_DURATION_MS,
+                Math.min(MAX_TRANSITION_DURATION_MS, Math.round(transition.durationMs)),
+              ),
+            };
+      const nextClips = prev.payload.clips.map((c) =>
+        c.id === clipId ? { ...c, transitionOut: sanitized } : c,
+      );
+      commitPayload({ ...prev.payload, clips: nextClips }, { recordHistory: true });
+    },
+
+    applyTransitionToAllClips: (transition) => {
+      const prev = get();
+      if (prev.payload.clips.length < 2) return;
+      const sanitized: TransitionSpec | undefined =
+        !transition || transition.type === 'none'
+          ? undefined
+          : {
+              type: transition.type,
+              durationMs: Math.max(
+                MIN_TRANSITION_DURATION_MS,
+                Math.min(MAX_TRANSITION_DURATION_MS, Math.round(transition.durationMs)),
+              ),
+            };
+      const lastIdx = prev.payload.clips.length - 1;
+      const nextClips = prev.payload.clips.map((c, idx) =>
+        idx < lastIdx ? { ...c, transitionOut: sanitized ? { ...sanitized } : undefined } : c,
       );
       commitPayload({ ...prev.payload, clips: nextClips }, { recordHistory: true });
     },
@@ -494,7 +987,7 @@ export const useVideoStore = create<VideoStore>((set, get) => {
       );
     },
 
-    updateAudioClip: (clipId, patch) => {
+    updateAudioClip: (clipId, patch, recordHistory = true) => {
       const prev = get();
       const nextAudio = prev.payload.audioClips.map((a) => {
         if (a.id !== clipId) return a;
@@ -508,9 +1001,31 @@ export const useVideoStore = create<VideoStore>((set, get) => {
           ),
           timelineStartMs: Math.max(0, Math.round(merged.timelineStartMs)),
           volume: clampVolume(merged.volume),
+          fadeInMs: merged.fadeInMs !== undefined ? clampFadeMs(merged.fadeInMs) : undefined,
+          fadeOutMs: merged.fadeOutMs !== undefined ? clampFadeMs(merged.fadeOutMs) : undefined,
         };
       });
-      commitPayload({ ...prev.payload, audioClips: nextAudio }, { recordHistory: true });
+      commitPayload({ ...prev.payload, audioClips: nextAudio }, { recordHistory });
+    },
+
+    duplicateAudioClip: (clipId) => {
+      const prev = get();
+      const target = prev.payload.audioClips.find((a) => a.id === clipId);
+      if (!target) return;
+      const dur = Math.max(200, target.trimEndMs - target.trimStartMs);
+      const copyId =
+        typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+          ? `bgm_${crypto.randomUUID()}`
+          : `bgm_${Date.now().toString(36)}`;
+      const copy: AudioTrackClip = {
+        ...target,
+        id: copyId,
+        timelineStartMs: target.timelineStartMs + dur,
+      };
+      commitPayload(
+        { ...prev.payload, audioClips: [...prev.payload.audioClips, copy] },
+        { recordHistory: true, nextSelected: { kind: 'audio', id: copyId } },
+      );
     },
 
     removeAudioClip: (clipId) => {
@@ -572,6 +1087,33 @@ export const useVideoStore = create<VideoStore>((set, get) => {
       commitPayload({ ...prev.payload, overlays: nextOverlays }, { recordHistory });
     },
 
+    duplicateOverlay: (overlayId) => {
+      const prev = get();
+      const target = prev.payload.overlays.find((o) => o.id === overlayId);
+      if (!target) return;
+      const maxDur = Math.max(prev.totalDurationMs, MIN_OVERLAY_DURATION_MS);
+      const span = Math.max(MIN_OVERLAY_DURATION_MS, target.endMs - target.startMs);
+      const startCandidate = Math.min(target.endMs, Math.max(0, maxDur - span));
+      const clamped = clampOverlayRange(startCandidate, startCandidate + span, maxDur);
+      const copyId =
+        typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+          ? `${target.kind === 'text' ? 'txt' : 'stk'}_${crypto.randomUUID()}`
+          : `${target.kind}_${Date.now().toString(36)}`;
+      const copy: TimelineOverlayItem = {
+        ...target,
+        id: copyId,
+        startMs: clamped.startMs,
+        endMs: clamped.endMs,
+        x: Math.min(0.92, target.x + 0.04),
+        y: Math.min(0.92, target.y + 0.04),
+        payload: { ...target.payload },
+      };
+      commitPayload(
+        { ...prev.payload, overlays: [...prev.payload.overlays, copy] },
+        { recordHistory: true, nextSelected: { kind: 'overlay', id: copyId } },
+      );
+    },
+
     removeOverlay: (overlayId) => {
       const prev = get();
       const nextOverlays = prev.payload.overlays.filter((o) => o.id !== overlayId);
@@ -584,6 +1126,316 @@ export const useVideoStore = create<VideoStore>((set, get) => {
           nextSelected: selectedWasRemoved ? null : prev.selectedItem,
         },
       );
+    },
+
+    // --- PiP Overlays (重疊) ---
+    addPipClip: (clip) => {
+      const prev = get();
+      const maxDur = Math.max(prev.totalDurationMs, MIN_OVERLAY_DURATION_MS, clip.endMs);
+      const clampedRange = clampOverlayRange(clip.startMs, clip.endMs, maxDur);
+      const sanitized: PipOverlayClip = {
+        ...clip,
+        startMs: clampedRange.startMs,
+        endMs: clampedRange.endMs,
+        trimStartMs: Math.max(0, Math.round(clip.trimStartMs)),
+        x: Math.max(0.05, Math.min(0.95, clip.x)),
+        y: Math.max(0.05, Math.min(0.95, clip.y)),
+        scale: Math.max(0.1, Math.min(2.5, clip.scale)),
+        opacity: Math.max(0, Math.min(1, clip.opacity)),
+        volume: clampVolume(clip.volume),
+      };
+      commitPayload(
+        {
+          ...prev.payload,
+          pipTracks: [...prev.payload.pipTracks, sanitized],
+        },
+        {
+          recordHistory: true,
+          nextSelected: { kind: 'pip', id: sanitized.id },
+        },
+      );
+    },
+
+    updatePipClip: (pipId, patch, recordHistory = true) => {
+      const prev = get();
+      const maxDur = Math.max(prev.totalDurationMs, MIN_OVERLAY_DURATION_MS);
+      const nextPips = prev.payload.pipTracks.map((p) => {
+        if (p.id !== pipId) return p;
+        const merged: PipOverlayClip = { ...p, ...patch };
+        const clamped = clampOverlayRange(merged.startMs, merged.endMs, Math.max(maxDur, merged.endMs));
+        return {
+          ...merged,
+          startMs: clamped.startMs,
+          endMs: clamped.endMs,
+          trimStartMs: Math.max(0, Math.round(merged.trimStartMs)),
+          x: Math.max(0.02, Math.min(0.98, merged.x)),
+          y: Math.max(0.02, Math.min(0.98, merged.y)),
+          scale: Math.max(0.1, Math.min(2.5, merged.scale)),
+          opacity: Math.max(0, Math.min(1, merged.opacity)),
+          volume: clampVolume(merged.volume),
+        };
+      });
+      commitPayload({ ...prev.payload, pipTracks: nextPips }, { recordHistory });
+    },
+
+    duplicatePipClip: (pipId) => {
+      const prev = get();
+      const target = prev.payload.pipTracks.find((p) => p.id === pipId);
+      if (!target) return;
+      const maxDur = Math.max(prev.totalDurationMs, MIN_OVERLAY_DURATION_MS, target.endMs);
+      const span = Math.max(MIN_OVERLAY_DURATION_MS, target.endMs - target.startMs);
+      const startCandidate = Math.min(target.endMs, Math.max(0, maxDur - span));
+      const clamped = clampOverlayRange(startCandidate, startCandidate + span, maxDur);
+      const copyId =
+        typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+          ? `pip_${crypto.randomUUID()}`
+          : `pip_${Date.now().toString(36)}`;
+      const copy: PipOverlayClip = {
+        ...target,
+        id: copyId,
+        startMs: clamped.startMs,
+        endMs: clamped.endMs,
+        x: Math.min(0.9, target.x + 0.05),
+        y: Math.min(0.9, target.y + 0.05),
+      };
+      commitPayload(
+        { ...prev.payload, pipTracks: [...prev.payload.pipTracks, copy] },
+        { recordHistory: true, nextSelected: { kind: 'pip', id: copyId } },
+      );
+    },
+
+    removePipClip: (pipId) => {
+      const prev = get();
+      const nextPips = prev.payload.pipTracks.filter((p) => p.id !== pipId);
+      const selectedWasRemoved =
+        prev.selectedItem?.kind === 'pip' && prev.selectedItem.id === pipId;
+      commitPayload(
+        { ...prev.payload, pipTracks: nextPips },
+        {
+          recordHistory: true,
+          nextSelected: selectedWasRemoved ? null : prev.selectedItem,
+        },
+      );
+    },
+
+    // --- Visual Effects (特效) ---
+    addEffectClip: (effect) => {
+      const prev = get();
+      const maxDur = Math.max(prev.totalDurationMs, MIN_OVERLAY_DURATION_MS, effect.endMs);
+      const clamped = clampOverlayRange(effect.startMs, effect.endMs, maxDur);
+      const sanitized: VideoEffectClip = {
+        ...effect,
+        startMs: clamped.startMs,
+        endMs: clamped.endMs,
+        intensity: Math.max(0, Math.min(100, Math.round(effect.intensity))),
+        speed: Math.max(0.25, Math.min(3, Number.isFinite(effect.speed) ? effect.speed : 1)),
+      };
+      commitPayload(
+        {
+          ...prev.payload,
+          effects: [...prev.payload.effects, sanitized],
+        },
+        {
+          recordHistory: true,
+          nextSelected: { kind: 'effect', id: sanitized.id },
+        },
+      );
+    },
+
+    updateEffectClip: (effectId, patch, recordHistory = true) => {
+      const prev = get();
+      const maxDur = Math.max(prev.totalDurationMs, MIN_OVERLAY_DURATION_MS);
+      const nextEffects = prev.payload.effects.map((fx) => {
+        if (fx.id !== effectId) return fx;
+        const merged: VideoEffectClip = { ...fx, ...patch };
+        const clamped = clampOverlayRange(merged.startMs, merged.endMs, Math.max(maxDur, merged.endMs));
+        return {
+          ...merged,
+          startMs: clamped.startMs,
+          endMs: clamped.endMs,
+          intensity: Math.max(0, Math.min(100, Math.round(merged.intensity))),
+          speed: Math.max(0.25, Math.min(3, Number.isFinite(merged.speed) ? merged.speed : 1)),
+        };
+      });
+      commitPayload({ ...prev.payload, effects: nextEffects }, { recordHistory });
+    },
+
+    duplicateEffectClip: (effectId) => {
+      const prev = get();
+      const target = prev.payload.effects.find((fx) => fx.id === effectId);
+      if (!target) return;
+      const maxDur = Math.max(prev.totalDurationMs, MIN_OVERLAY_DURATION_MS, target.endMs);
+      const span = Math.max(MIN_OVERLAY_DURATION_MS, target.endMs - target.startMs);
+      const startCandidate = Math.min(target.endMs, Math.max(0, maxDur - span));
+      const clamped = clampOverlayRange(startCandidate, startCandidate + span, maxDur);
+      const copyId =
+        typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+          ? `fx_${crypto.randomUUID()}`
+          : `fx_${Date.now().toString(36)}`;
+      const copy: VideoEffectClip = {
+        ...target,
+        id: copyId,
+        startMs: clamped.startMs,
+        endMs: clamped.endMs,
+      };
+      commitPayload(
+        { ...prev.payload, effects: [...prev.payload.effects, copy] },
+        { recordHistory: true, nextSelected: { kind: 'effect', id: copyId } },
+      );
+    },
+
+    removeEffectClip: (effectId) => {
+      const prev = get();
+      const nextEffects = prev.payload.effects.filter((fx) => fx.id !== effectId);
+      const selectedWasRemoved =
+        prev.selectedItem?.kind === 'effect' && prev.selectedItem.id === effectId;
+      commitPayload(
+        { ...prev.payload, effects: nextEffects },
+        {
+          recordHistory: true,
+          nextSelected: selectedWasRemoved ? null : prev.selectedItem,
+        },
+      );
+    },
+
+    // --- Subtitles (字幕) ---
+    addSubtitleCue: (cue) => {
+      const prev = get();
+      const maxDur = Math.max(prev.totalDurationMs, MIN_OVERLAY_DURATION_MS, cue.endMs);
+      const clamped = clampOverlayRange(cue.startMs, cue.endMs, maxDur);
+      const sanitized: SubtitleCue = {
+        ...cue,
+        startMs: clamped.startMs,
+        endMs: clamped.endMs,
+      };
+      const nextSubs = [...prev.payload.subtitles, sanitized].sort(
+        (a, b) => a.startMs - b.startMs,
+      );
+      commitPayload(
+        { ...prev.payload, subtitles: nextSubs },
+        {
+          recordHistory: true,
+          nextSelected: { kind: 'subtitle', id: sanitized.id },
+        },
+      );
+    },
+
+    updateSubtitleCue: (cueId, patch, recordHistory = true) => {
+      const prev = get();
+      const maxDur = Math.max(prev.totalDurationMs, MIN_OVERLAY_DURATION_MS);
+      const nextSubs = prev.payload.subtitles
+        .map((s) => {
+          if (s.id !== cueId) return s;
+          const merged: SubtitleCue = { ...s, ...patch };
+          const clamped = clampOverlayRange(
+            merged.startMs,
+            merged.endMs,
+            Math.max(maxDur, merged.endMs),
+          );
+          return {
+            ...merged,
+            startMs: clamped.startMs,
+            endMs: clamped.endMs,
+          };
+        })
+        .sort((a, b) => a.startMs - b.startMs);
+      commitPayload({ ...prev.payload, subtitles: nextSubs }, { recordHistory });
+    },
+
+    removeSubtitleCue: (cueId) => {
+      const prev = get();
+      const nextSubs = prev.payload.subtitles.filter((s) => s.id !== cueId);
+      const selectedWasRemoved =
+        prev.selectedItem?.kind === 'subtitle' && prev.selectedItem.id === cueId;
+      commitPayload(
+        { ...prev.payload, subtitles: nextSubs },
+        {
+          recordHistory: true,
+          nextSelected: selectedWasRemoved ? null : prev.selectedItem,
+        },
+      );
+    },
+
+    importSubtitleCues: (cues, mode = 'replace') => {
+      const prev = get();
+      if (cues.length === 0) return;
+      const base = mode === 'append' ? prev.payload.subtitles : [];
+      const merged = [...base, ...cues].sort((a, b) => a.startMs - b.startMs);
+      commitPayload(
+        { ...prev.payload, subtitles: merged },
+        {
+          recordHistory: true,
+          nextSelected: merged[0] ? { kind: 'subtitle', id: merged[0].id } : null,
+        },
+      );
+    },
+
+    clearSubtitles: () => {
+      const prev = get();
+      if (prev.payload.subtitles.length === 0) return;
+      const selectedWasSub = prev.selectedItem?.kind === 'subtitle';
+      commitPayload(
+        { ...prev.payload, subtitles: [] },
+        {
+          recordHistory: true,
+          nextSelected: selectedWasSub ? null : prev.selectedItem,
+        },
+      );
+    },
+
+    setSubtitleStyle: (patch, recordHistory = true) => {
+      const prev = get();
+      const nextStyle = sanitizeSubtitleStyle({
+        ...prev.payload.subtitleStyle,
+        ...patch,
+      });
+      commitPayload({ ...prev.payload, subtitleStyle: nextStyle }, { recordHistory });
+    },
+
+    addMarker: (timeMs, label) => {
+      const prev = get();
+      const existing = prev.payload.markers ?? [];
+      const clampedMs = Math.max(0, Math.min(Math.max(prev.totalDurationMs, 0), Math.round(timeMs)));
+      const id =
+        typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+          ? `mk_${crypto.randomUUID()}`
+          : `mk_${Date.now().toString(36)}_${existing.length + 1}`;
+      const marker: TimelineMarker = {
+        id,
+        timeMs: clampedMs,
+        label: (label?.trim() || `標記 ${existing.length + 1}`).slice(0, 32),
+      };
+      const nextMarkers = [...existing, marker].sort((a, b) => a.timeMs - b.timeMs);
+      commitPayload({ ...prev.payload, markers: nextMarkers }, { recordHistory: true });
+      return marker;
+    },
+
+    updateMarker: (markerId, patch) => {
+      const prev = get();
+      const existing = prev.payload.markers ?? [];
+      const nextMarkers = existing
+        .map((m) =>
+          m.id === markerId
+            ? {
+                ...m,
+                timeMs:
+                  patch.timeMs !== undefined
+                    ? Math.max(0, Math.min(Math.max(prev.totalDurationMs, 0), Math.round(patch.timeMs)))
+                    : m.timeMs,
+                label: patch.label !== undefined ? patch.label.slice(0, 32) : m.label,
+              }
+            : m,
+        )
+        .sort((a, b) => a.timeMs - b.timeMs);
+      commitPayload({ ...prev.payload, markers: nextMarkers }, { recordHistory: true });
+    },
+
+    removeMarker: (markerId) => {
+      const prev = get();
+      const existing = prev.payload.markers ?? [];
+      const nextMarkers = existing.filter((m) => m.id !== markerId);
+      if (nextMarkers.length === existing.length) return;
+      commitPayload({ ...prev.payload, markers: nextMarkers }, { recordHistory: true });
     },
 
     setAdjustments: (params, recordHistory = true) => {
@@ -699,7 +1551,10 @@ export const useVideoStore = create<VideoStore>((set, get) => {
       if (
         state.payload.clips.length === 0 &&
         state.payload.audioClips.length === 0 &&
-        state.payload.overlays.length === 0
+        state.payload.overlays.length === 0 &&
+        state.payload.pipTracks.length === 0 &&
+        state.payload.effects.length === 0 &&
+        state.payload.subtitles.length === 0
       ) {
         set({ autoSaveStatus: 'idle' });
         return;

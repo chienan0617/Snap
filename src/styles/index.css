@@ -408,6 +408,92 @@
   animation: cutoutScanSweep 1.6s ease-in-out infinite;
 }
 
+/* Slides Studio Transitions & Entrance Animations */
+@keyframes slideTransitionFade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes slideTransitionLeft {
+  from {
+    opacity: 0;
+    transform: translateX(48px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes slideTransitionZoom {
+  from {
+    opacity: 0;
+    transform: scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes slideElFadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes slideElRise {
+  from {
+    opacity: 0;
+    transform: translateY(28px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes slideElPop {
+  from {
+    opacity: 0;
+    transform: scale(0.86);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes slideElSlideIn {
+  from {
+    opacity: 0;
+    transform: translateX(-36px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.slide-transition-fade {
+  animation: slideTransitionFade 340ms var(--ease-obsidian) both;
+}
+
+.slide-transition-slide-left {
+  animation: slideTransitionLeft 380ms var(--ease-obsidian) both;
+}
+
+.slide-transition-zoom {
+  animation: slideTransitionZoom 360ms var(--ease-obsidian) both;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

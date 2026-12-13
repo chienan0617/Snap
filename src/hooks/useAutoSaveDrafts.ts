@@ -9,12 +9,15 @@ interface UseAutoSaveDraftsOptions {
   initialDraftId?: string | null;
   /** When entering Photo Studio for a brand-new canvas from Studio Hub */
   startFresh?: boolean;
+  /** Notifies Hub router when a new photo draft gets persisted with an ID */
+  onDraftIdAssigned?: (draftId: string) => void;
 }
 
 export function useAutoSaveDrafts({
   captureThumbnail,
   initialDraftId,
   startFresh = false,
+  onDraftIdAssigned,
 }: UseAutoSaveDraftsOptions) {
   const doc = useEditorStore((s) => s.doc);
   const activeDraftId = useEditorStore((s) => s.activeDraftId);
@@ -98,6 +101,7 @@ export function useAutoSaveDrafts({
       if (!state.activeDraftId) {
         setActiveDraftMeta(draftId, title);
       }
+      onDraftIdAssigned?.(draftId);
 
       const now = Date.now();
       const createdAt = createdAtMapRef.current.get(draftId) ?? now;
@@ -126,7 +130,7 @@ export function useAutoSaveDrafts({
         setAutoSaveStatus('idle');
       }
     },
-    [captureThumbnail, setActiveDraftMeta, setAutoSaveStatus, setDraftsList, showToast],
+    [captureThumbnail, onDraftIdAssigned, setActiveDraftMeta, setAutoSaveStatus, setDraftsList, showToast],
   );
 
   // 2. Debounced auto-save whenever document state changes
